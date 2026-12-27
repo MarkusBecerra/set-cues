@@ -372,3 +372,102 @@ def test_works_on_an_encrypted_library_like_the_real_one(s):
     assert library.read("1").track.hot_cues == 6
     assert library.playlist_ids("Cues Done") == ["1"]
     library.close()
+
+
+def edit(s, sql):
+    with s.lib.engine.begin() as db:
+        db.exec_driver_sql(sql)
+
+
+@pytest.mark.parametrize("change", ["Comment='mine'", "InMsec=64000", "Color=3", "OutMsec=66000"])
+def test_undo_leaves_a_track_alone_when_a_cue_was_edited_in_place(s, change):
+    s.lib.add_track("1", "Edited")
+    s.lib.add_playlist("Need Cues", ["1"])
+    s.run("")
+    edit(s, f"UPDATE djmdCue SET {change} WHERE ContentID='1' AND Kind=3")
+    kept = s.lib.cues("1")
+    assert "LEFT ALONE" in s.undo()
+    assert s.lib.cues("1") == kept
+    assert s.lib.in_playlist("Cues Done") == ["1"]  # still finished, so the next run skips it
+
+
+def test_undo_skips_a_track_that_left_the_collection(s):
+    s.lib.add_track("1", "Removed")
+    s.lib.add_track("2", "Still here")
+    s.lib.add_playlist("Need Cues", ["1", "2"])
+    s.run("")
+    edit(s, "DELETE FROM djmdContent WHERE ID='1'")
+    s.undo()
+    assert s.lib.cues("2") == []
+
+
+@pytest.mark.parametrize("when", ["cues", "grid"])
+def test_stops_when_a_track_changes_after_the_table_was_shown(s, when):
+    s.lib.add_track("1", "Busy")
+    s.lib.add_playlist("Need Cues", ["1"])
+
+    def use_rekordbox():
+        if when == "cues":
+            edit(s, "INSERT INTO djmdCue (ID, ContentID, Kind, InMsec, Comment, rb_local_deleted) "
+                    "VALUES ('77', '1', 1, 5, 'mine', 0)")
+        else:
+            path = s.lib.root / "share/PIONEER/USBANLZ/1/ANLZ0000.DAT"
+            path.write_bytes(path.read_bytes()[:-4] + (999999).to_bytes(4, "big"))
+        return ""
+
+    with pytest.raises(LibraryError, match="changed while"):
+        s.run(use_rekordbox)
+    assert [c["Comment"] for c in s.lib.cues("1")] == (["mine"] if when == "cues" else [])
+
+
+def test_undo_stops_when_a_track_changes_at_the_prompt(s):
+    s.lib.add_track("1", "Busy")
+    s.lib.add_playlist("Need Cues", ["1"])
+    s.run("")
+
+    def use_rekordbox():
+        edit(s, "UPDATE djmdCue SET Comment='mine' WHERE Kind=1")
+        return ""
+
+    with pytest.raises(LibraryError, match="changed while"):
+        s.app("", use_rekordbox).undo()
+    assert "mine" in {c["Comment"] for c in s.lib.cues("1")}
+
+
+def test_a_grid_flagged_in_one_library_is_not_approved_in_another(s, tmp_path):
+    s.lib.add_track("1", "Off Grid", shift=1)
+    s.lib.add_playlist("Need Cues", ["1"])
+    s.run("")
+    s.lib = FakeLibrary(tmp_path / "other")
+    s.lib.add_track("1", "Off Grid", shift=1)
+    s.lib.add_playlist("Need Cues", ["1"])
+    s.lib.add_playlist("Check Grid", [], id="501")
+    assert "CHECK GRID" in s.run("")
+    assert s.lib.cues("1") == []
+
+
+def test_grid_is_checked_again_when_the_check_grid_playlist_is_gone(s):
+    s.lib.add_track("1", "Off Grid", shift=1)
+    s.lib.add_playlist("Need Cues", ["1"])
+    s.run("")
+    edit(s, "DELETE FROM djmdSongPlaylist WHERE PlaylistID != '500'")
+    edit(s, "DELETE FROM djmdPlaylist WHERE Name = 'Check Grid'")
+    assert "CHECK GRID" in s.run("")
+
+
+def test_ctrl_c_while_saving_waits_until_everything_is_saved(s, monkeypatch):
+    import os
+    import signal
+
+    s.lib.add_track("1", "One")
+    s.lib.add_playlist("Need Cues", ["1"])
+    real = Library.commit
+
+    def press_ctrl_c(self):
+        os.kill(os.getpid(), signal.SIGINT)
+        real(self)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    monkeypatch.setattr(Library, "commit", press_ctrl_c)
+    assert "Processed 1 track" in s.run("")
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,7 +16,7 @@ from .config import Settings, SettingsError, load_settings
 from .grid import grid_problem
 from .model import Plan
 from .placement import plan_cues
-from .rekordbox import Changes, Entry, Library, LibraryError
+from .rekordbox import Changes, Entry, Library, LibraryError, TrackUndo
 from .state import State, default_folder
 
 TITLE_WIDTH = 34
@@ -22,6 +24,16 @@ TITLE_WIDTH = 34
 
 class Cancelled(Exception):
     pass
+
+
+@contextmanager
+def uninterrupted() -> Iterator[None]:
+    """Hold off Ctrl+C, so that a save and its undo record are always both there or both missing."""
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
 
 
 @dataclass
@@ -74,7 +86,9 @@ class App:
         if ids is None:
             raise LibraryError(f'There is no playlist called "{playlist}". Create it in rekordbox and add tracks.')
         done = set() if redo else set(library.playlist_ids(names.done) or ())
-        in_check = set(library.playlist_ids(names.check_grid) or ())
+        in_check = library.playlist_ids(names.check_grid)
+        # Without the playlist there is nothing to show that anyone looked at the grids.
+        approved = self.state.flagged(library.folder) - set(in_check) if in_check is not None else set()
         batch = Batch()
         for content_id in ids:
             if content_id in done:
@@ -83,9 +97,9 @@ class App:
             entry = library.read(content_id)
             if entry.track is None:
                 batch.problems.append(entry)
-            elif content_id in in_check:
+            elif content_id in (in_check or ()):
                 batch.waiting.append(entry)
-            elif content_id not in self.state.flagged and (problem := grid_problem(entry.track)):
+            elif content_id not in approved and (problem := grid_problem(entry.track)):
                 batch.suspect.append((entry, problem))
             else:
                 plan = plan_cues(entry.track, self.settings.layout)
@@ -164,10 +178,20 @@ class App:
             if not chosen and not batch.suspect:
                 self.say("\nNothing to write. Your library was not changed.")
                 return 0
-            self.write(library, batch, chosen)
+            self.check_unchanged(library, batch, chosen)
+            with uninterrupted():
+                self.write(library, batch, chosen)
             return 0
         finally:
             library.close()
+
+    def check_unchanged(self, library: Library, batch: Batch, chosen: list[tuple[Entry, Plan]]) -> None:
+        library.rollback()
+        for entry in [e for e, _ in chosen] + [e for e, _ in batch.suspect]:
+            if library.read(entry.id) != entry:
+                raise LibraryError(
+                    f"{entry.title} changed while the question was open. Nothing was changed. Run Set Cues again."
+                )
 
     def write(self, library: Library, batch: Batch, chosen: list[tuple[Entry, Plan]]) -> None:
         names = self.settings.playlists
@@ -184,15 +208,14 @@ class App:
                     f"{_count(len(plan.memory), 'memory cue')}"
                 )
                 changes.tracks.append(library.replace_cues(entry.id, plan))
-            changes.playlist_rows += library.add_to_playlist(names.done, [e.id for e, _ in chosen])
-            changes.playlist_rows += library.add_to_playlist(names.check_grid, [e.id for e, _ in batch.suspect])
+            changes.playlist_rows |= library.add_to_playlist(names.done, [e.id for e, _ in chosen])
+            changes.playlist_rows |= library.add_to_playlist(names.check_grid, [e.id for e, _ in batch.suspect])
             record = self.state.save_undo(library.folder, changes)
         except Exception as err:
             library.rollback()
             raise LibraryError(f"Something went wrong, so nothing was changed: {err}") from err
         self._commit(library, backup, record)
-        self.state.flagged |= set(changes.flagged)
-        self.state.save()
+        self.state.set_flagged(library.folder, self.state.flagged(library.folder) | set(changes.flagged))
 
         self.say("\n=== Summary ===")
         self.say(f"Processed {_count(len(chosen), 'track')} this run.")
@@ -240,25 +263,34 @@ class App:
             restore = [t for t in changes.tracks if t not in edited]
             self.say(f"\nThe last run was on {record.stem[:10]} and changed {_count(len(changes.tracks), 'track')}.")
             for track in edited:
-                self.say(f"  {_fit(track.title)} LEFT ALONE: its cues were changed since")
+                self.say(f"  {_fit(track.title)} LEFT ALONE: it was changed or removed since")
             self.question(f"Press Return to put back {_count(len(restore), 'track')}, or Ctrl+C to cancel...")
-            backup = self.state.back_up(library.folder)
-            self.say(f"\nLibrary backed up to {backup}")
-            try:
-                for track in restore:
-                    library.restore_cues(track)
-                library.remove_playlist_rows(changes.playlist_rows)
-            except Exception as err:
-                library.rollback()
-                raise LibraryError(f"Something went wrong, so nothing was changed: {err}") from err
-            self._commit(library, backup)
-            self.state.undone(record)
-            self.state.flagged -= set(changes.flagged)
-            self.state.save()
-            self.say(f"Put back the old cues on {_count(len(restore), 'track')}.")
+            library.rollback()
+            for track in restore:
+                if library.changed_since(track):
+                    raise LibraryError(f"{track.title} changed while the question was open. Nothing was changed.")
+            with uninterrupted():
+                self._undo(library, record, changes, restore, {t.content_id for t in edited})
             return 0
         finally:
             library.close()
+
+    def _undo(
+        self, library: Library, record: Path, changes: Changes, restore: list[TrackUndo], left_alone: set[str]
+    ) -> None:
+        backup = self.state.back_up(library.folder)
+        self.say(f"\nLibrary backed up to {backup}")
+        try:
+            for track in restore:
+                library.restore_cues(track)
+            library.remove_playlist_rows([row for row, track in changes.playlist_rows.items() if track not in left_alone])
+        except Exception as err:
+            library.rollback()
+            raise LibraryError(f"Something went wrong, so nothing was changed: {err}") from err
+        self._commit(library, backup)
+        self.state.undone(record)
+        self.state.set_flagged(library.folder, self.state.flagged(library.folder) - set(changes.flagged))
+        self.say(f"Put back the old cues on {_count(len(restore), 'track')}.")
 
 
 def _count(number: int, noun: str) -> str:

@@ -73,34 +73,35 @@ def _breakdowns(bars: _Bars, layout: Layout) -> list[_Run]:
     Loudness comes first because phrase labels alone are not enough: on the track in the reference
     video, the part labelled "bridge" is loud and the real breakdown is labelled "verse".
     """
-    runs: list[_Run] = []
+    spacing = layout.min_spacing_bars
+
+    def usable(runs: list[_Run]) -> list[_Run]:
+        return [r for r in runs if r.start >= spacing and r.end - r.start >= spacing and r.end < bars.total]
+
     if bars.energy:
         usual = quantiles(bars.energy, n=4)[2] if len(bars.energy) > 1 else bars.energy[0]
         quiet = [level < usual * layout.quiet_level for level in bars.energy]
         for i in range(1, len(quiet) - 1):  # ignore a single loud bar, such as a drum fill
             if not quiet[i] and quiet[i - 1] and quiet[i + 1]:
                 quiet[i] = True
-        position = 0
+        position, runs = 0, []
         for is_quiet, group in groupby(quiet):
             length = len(list(group))
             if is_quiet and position > 0 and position + length < bars.total:
                 runs.append(_Run(bars.snap(position), bars.snap(position + length)))
             position += length
-    if not runs:
-        runs = bars.runs_of(Section.DOWN)
-        if not runs and not bars.energy:
-            runs = bars.runs_of(Section.BRIDGE)
-    spacing = layout.min_spacing_bars
-    return [r for r in runs if r.start >= spacing and r.end - r.start >= spacing and r.end < bars.total]
+        return usable(runs) or usable(bars.runs_of(Section.DOWN))
+    return usable(bars.runs_of(Section.DOWN)) or usable(bars.runs_of(Section.BRIDGE))
 
 
 def _drops(bars: _Bars, breakdowns: list[_Run]) -> list[_Run]:
-    """Choruses, split where a breakdown interrupts one."""
+    """Choruses, without any part that is in a breakdown."""
     drops = []
     for run in bars.runs_of(Section.CHORUS):
         cuts = [b.end for b in breakdowns if run.start < b.end < run.end]
         edges = [run.start, *cuts, run.end]
-        drops += [_Run(a, b) for a, b in zip(edges, edges[1:])]
+        pieces = [_Run(a, b) for a, b in zip(edges, edges[1:])]
+        drops += [p for p in pieces if not any(b.start <= p.start < b.end for b in breakdowns)]
     return drops
 
 

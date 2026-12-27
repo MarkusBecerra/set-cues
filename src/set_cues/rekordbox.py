@@ -39,6 +39,7 @@ class Entry:
     title: str
     track: Track | None = None
     problem: str | None = None
+    cues: tuple = ()  # the cues on it now, to notice later edits
 
 
 @dataclass
@@ -47,7 +48,7 @@ class TrackUndo:
     title: str
     old_rows: list[dict]
     old_mirror: str | None  # the contentCue JSON as it was
-    new_ids: list[str]
+    new_cues: list[list]  # what the run wrote, to notice later edits
 
 
 @dataclass
@@ -55,7 +56,7 @@ class Changes:
     """Everything one run changed, which is all that undo needs."""
 
     tracks: list[TrackUndo] = field(default_factory=list)
-    playlist_rows: list[str] = field(default_factory=list)
+    playlist_rows: dict[str, str] = field(default_factory=dict)  # row id: track id
     flagged: list[str] = field(default_factory=list)  # tracks this run sent to Check Grid
 
 
@@ -168,6 +169,7 @@ class Library:
                 hot_cues=sum(1 for c in cues if c.is_hot_cue and c.Kind != 4),
                 memory_cues=sum(1 for c in cues if c.Kind in (0, 4)),
             ),
+            cues=tuple(map(tuple, _fingerprint(cues))),
         )
 
     # Writing. Nothing below is saved until commit().
@@ -191,32 +193,32 @@ class Library:
         for row in rows:
             self._db.add(row)
             self._db.flush()  # so that the next unused id is really unused
-        undo.new_ids = [str(r.ID) for r in rows]
+        undo.new_cues = _fingerprint(rows)
         self._save_mirror(content, _mirror_json(rows) if rows else None, len(rows))
         _count_updates(content, len(undo.old_rows) + len(rows))
         return undo
 
-    def add_to_playlist(self, name: str, content_ids: Iterable[str]) -> list[str]:
-        """Add tracks that aren't there yet, creating the playlist if needed. Returns the new row ids."""
+    def add_to_playlist(self, name: str, content_ids: Iterable[str]) -> dict[str, str]:
+        """Add tracks that aren't there yet, creating the playlist if needed. Returns {row id: track id}."""
         present = self.playlist_ids(name)
         missing = [i for i in dict.fromkeys(content_ids) if i not in set(present or ())]
         if not missing:
-            return []
+            return {}
         playlist = self._playlist(name)
         if playlist is None:
             playlist = self._db.create_playlist(name)
             self._db.flush()
         elif not playlist.is_playlist:
             raise LibraryError(f'"{name}" is a smart playlist. Rename it, because Set Cues adds tracks to it.')
-        rows = []
+        rows = {}
         for content_id in missing:
-            rows.append(str(self._db.add_to_playlist(playlist, self._require(content_id)).ID))
+            rows[str(self._db.add_to_playlist(playlist, self._require(content_id)).ID)] = content_id
             self._db.flush()
         return rows
 
     def changed_since(self, undo: TrackUndo) -> bool:
-        """True when a track's cues are no longer the ones that run wrote."""
-        return {str(c.ID) for c in self._cues(undo.content_id)} != set(undo.new_ids)
+        """True when a track is gone, or its cues are no longer exactly the ones that run wrote."""
+        return self._content(undo.content_id) is None or _fingerprint(self._cues(undo.content_id)) != undo.new_cues
 
     def restore_cues(self, undo: TrackUndo) -> None:
         content = self._require(undo.content_id)
@@ -227,7 +229,7 @@ class Library:
             self._db.add(_row_from_json(values))
         self._db.flush()
         self._save_mirror(content, undo.old_mirror, len(undo.old_rows))
-        _count_updates(content, len(undo.old_rows) + len(undo.new_ids))
+        _count_updates(content, len(undo.old_rows) + len(undo.new_cues))
 
     def remove_playlist_rows(self, row_ids: Sequence[str]) -> None:
         rows = [s for s in self._db.query(DjmdSongPlaylist).filter(DjmdSongPlaylist.ID.in_(row_ids))]
@@ -251,6 +253,7 @@ class Library:
             raise LibraryError("rekordbox was opened again. Nothing was changed. Quit it and start over.") from err
 
     def rollback(self) -> None:
+        """Drop unsaved changes, and read everything afresh from now on."""
         self._db.rollback()
 
     def _require(self, content_id: str) -> DjmdContent:
@@ -308,6 +311,10 @@ class Library:
 def printable(text: str) -> str:
     """Track titles come from files off the internet, so drop anything that could steer the terminal."""
     return "".join(c for c in text if c.isprintable()).strip()
+
+
+def _fingerprint(cues: Iterable[DjmdCue]) -> list[list]:
+    return sorted([str(c.ID), c.Kind, c.InMsec, c.OutMsec, c.Color, c.ColorTableIndex, c.Comment or ""] for c in cues)
 
 
 def _frame(ms: int) -> int:

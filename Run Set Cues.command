@@ -23,7 +23,8 @@ find_python() {
   return 1
 }
 
-if [ ! -f "$venv/ready" ] || [ "$here/pyproject.toml" -nt "$venv/ready" ]; then
+# Set up again after an update, or when the Python it was set up with is gone.
+if [ ! -f "$venv/ready" ] || ! "$venv/bin/python" -c "import pyrekordbox" 2>/dev/null || [ "$here/pyproject.toml" -nt "$venv/ready" ]; then
   if ! python="$(find_python)"; then
     echo "Set Cues needs Python 3.11 to 3.14. Install it from https://www.python.org/downloads/ and try again."
     finish 1

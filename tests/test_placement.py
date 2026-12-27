@@ -116,3 +116,13 @@ def test_nothing_is_ever_closer_than_eight_bars():
                     at = sorted(c.ms / BAR_MS for c in group)
                     assert all(b - a >= 8 for a, b in zip(at, at[1:])), (total, quiet, chorus, at)
                     assert all(0 <= x < total for x in at)
+
+
+def test_drop_is_where_the_music_comes_back_not_inside_the_breakdown():
+    plan = plan_cues(make_track(128, [(0, I), (48, V), (64, C), (96, O)], quiet=[(48, 80)]), Layout())
+    assert bars(plan)["C"] == 48 and bars(plan)["D"] == 80
+
+
+def test_a_short_quiet_moment_does_not_hide_a_labelled_breakdown():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(30, 32)]), Layout())
+    assert bars(plan)["C"] == 48

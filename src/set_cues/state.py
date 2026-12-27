@@ -28,15 +28,22 @@ class State:
             data = {}
         except (OSError, ValueError) as err:
             raise LibraryError(f"Can't read {self._file}: {err}. Move it away to start fresh.") from err
-        # Tracks sent to Check Grid. One that has since left that playlist was approved by hand.
-        self.flagged: set[str] = set(data.get("flagged", []))
+        # Tracks sent to Check Grid, for each library. One that has since left that playlist was approved by hand.
+        self._flagged: dict[str, list[str]] = data.get("flagged", {})
         self.accepted_versions: set[str] = set(data.get("accepted_versions", []))
 
     def save(self) -> None:
         self._write(
             self._file,
-            {"flagged": sorted(self.flagged), "accepted_versions": sorted(self.accepted_versions)},
+            {"flagged": self._flagged, "accepted_versions": sorted(self.accepted_versions)},
         )
+
+    def flagged(self, library: Path) -> set[str]:
+        return set(self._flagged.get(str(library.resolve()), []))
+
+    def set_flagged(self, library: Path, ids: set[str]) -> None:
+        self._flagged[str(library.resolve())] = sorted(ids)
+        self.save()
 
     def _write(self, path: Path, data: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
