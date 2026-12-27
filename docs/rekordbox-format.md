@@ -1,0 +1,38 @@
+# How Set Cues writes to rekordbox
+
+rekordbox has no official way to add cues from outside. These values come from public reverse engineering
+([pyrekordbox](https://pyrekordbox.readthedocs.io/) and the
+[Deep Symmetry analysis](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/anlz.html)) and from what other
+people reported about rekordbox 7. **None of them has been checked against a real library with this program yet.**
+
+## Reading
+
+| What | File and tag | Used for |
+| --- | --- | --- |
+| Beat grid | `.DAT` `PQTZ` | every cue position |
+| Phrases | `.EXT` `PSSI` | intro, chorus and outro; beats count from 1 |
+| Detail waveform | `.EXT` `PWV3`, 150 values a second | loudness of each bar, to find breakdowns |
+| Vocals | `.2EX` `PVDI`, scores 0 to 4 | vocal loops; 3 and 4 count as voice |
+
+## Writing
+
+One row per cue in `djmdCue`:
+
+| Field | Hot cue | Memory cue |
+| --- | --- | --- |
+| `Kind` | A, B, C = 1, 2, 3 and D to H = 5 to 9 | 0 |
+| `Color` | -1 | 255 (no colour) |
+| `ColorTableIndex` | 0 (the pad's own colour) | 0 |
+| `InMsec` / `InFrame` | milliseconds / milliseconds × 150 ÷ 1000 | same |
+| `OutMsec` | -1, or the loop end | -1 |
+| `BeatLoopSize` | empty, or beats × 65536 + 1 for a loop | empty |
+| `Comment` | the label | the label |
+
+Two more places change in the same save: `contentCue` holds a JSON copy of the track's cues, and
+`djmdContent.CueUpdated` counts changes. The analysis files are never written.
+
+## Not known yet
+
+- Variable bitrate MP3s need `InMpegFrame` and `InMpegAbs`, which we can't work out, so those tracks are skipped.
+- Whether recent rekordbox 7 versions want the seek fields (`InPointSeekInfo`) filled in.
+- How Cloud Library Sync treats the new rows.
