@@ -124,6 +124,33 @@ def test_outro_loop(sections, start, length):
     assert loop.loop_beats == length * 4 and loop.label == f"auto: outro loop ({length} bars)"
 
 
+def test_a_very_long_outro_does_not_trap_the_track_in_a_loop_far_from_the_end():
+    sections = [(0, I), (32, D), (48, C), (80, O)]
+    plan = plan_cues(make_track(160, sections, quiet=[(32, 48), (96, 112)]), Layout())
+    assert bars(plan)["H"] == 136
+    assert memory(plan)["auto: breakdown 2"] == 96 and memory(plan)["auto: drop 2"] == 112
+
+
+def test_a_tiny_outro_puts_the_loop_just_before_it():
+    plan = plan_cues(make_track(128, CLUB[:-1] + [(126, O)], quiet=[(48, 64)]), Layout())
+    assert bars(plan)["H"] == 122 and plan.pad("H").loop_beats == 16
+    assert bars(plan)["D"] <= 122 - 16
+
+
+@pytest.mark.parametrize("sections,quiet,total,energy", [
+    ([(0, I), (16, D), (32, C), (64, D), (80, C), (88, O)], [(16, 32), (64, 80)], 96, True),
+    ([(0, I), (16, D), (48, C), (80, C), (96, D), (112, O)], [], 128, False),
+])
+def test_exit_never_jumps_into_a_breakdown(sections, quiet, total, energy):
+    plan = plan_cues(make_track(total, sections, quiet=quiet, energy=energy), Layout())
+    assert bars(plan)["D"] == 80
+
+
+def test_exit_can_share_a_guessed_drop():
+    plan = plan_cues(make_track(128, [(0, I), (16, C), (80, D), (96, U), (112, O)], energy=False), Layout())
+    assert plan.pad("C").label == "auto: C (check)" and bars(plan)["C"] == bars(plan)["D"] == 96
+
+
 def test_outro_counts_back_from_where_the_music_ends_not_the_silence():
     plan = plan_cues(make_track(140, CLUB, quiet=[(48, 64)], end_bar=128), Layout())
     assert bars(plan)["H"] == 120

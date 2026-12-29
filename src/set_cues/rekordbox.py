@@ -316,6 +316,8 @@ def printable(text: str) -> str:
     return "".join(c for c in text if c.isprintable()).strip()
 
 
+# ActiveLoop is left out on purpose. We don't know yet whether rekordbox rewrites it, and if it does, undo would refuse
+# every track. All it could miss is someone switching off a loop that undo is about to remove anyway.
 def _fingerprint(cues: Iterable[DjmdCue]) -> list[list]:
     return sorted([str(c.ID), c.Kind, c.InMsec, c.OutMsec, c.Color, c.ColorTableIndex, c.Comment or ""] for c in cues)
 

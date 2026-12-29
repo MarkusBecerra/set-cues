@@ -19,6 +19,7 @@ from .model import Cue, Plan, Section, Track
 SNAP_BARS = 2  # a loudness change this close to a phrase boundary belongs to that boundary
 SHORT_DROP_BARS = 32  # pad D goes to the start of the last drop when that drop is no longer than this
 EXIT_BARS = 16  # otherwise this far before the outro, and always at least this far before the outro loop
+MAX_OUTRO_BARS = 32  # an outro longer than this is cut to it, or the loop on pad H would trap the track early
 LONG_OUTRO_BARS = 16  # in an outro this long, the loop waits 8 bars
 ENDING_SOON_S = (45, 65)  # how long before the end the "ending soon" cue should sit
 ENDING_SOON_LIMITS_S = (30, 90)
@@ -103,8 +104,8 @@ def _quiet_runs(bars: _Bars, layout: Layout) -> list[_Run]:
 
 def _outro_start(bars: _Bars) -> int:
     if outros := bars.runs_of(Section.OUTRO):
-        return outros[-1].start
-    near_end = [b for b in bars.starts if 8 <= bars.total - b <= 32]
+        return max(outros[-1].start, bars.total - MAX_OUTRO_BARS)
+    near_end = [b for b in bars.starts if 8 <= bars.total - b <= MAX_OUTRO_BARS]
     return near_end[-1] if near_end else max(bars.total - 16, 0)
 
 
@@ -144,25 +145,37 @@ def _next_change(bars: _Bars, after: int, before: int, spacing: int) -> int | No
 def _outro_loop(bars: _Bars, outro: int, layout: Layout) -> _Run | None:
     """A loop inside one phrase, never on its first bar, where the crash of the change still rings."""
     first = outro + (8 if bars.total - outro >= LONG_OUTRO_BARS else 0)
-    for length in sorted({layout.loop_bars, min(layout.loop_bars, 2)}, reverse=True):
-        for bar in range(first, min(first + 8, bars.total - length + 1)):
-            if not any(b in bars.starts for b in range(bar, bar + length)):
+    lengths = sorted({layout.loop_bars, min(layout.loop_bars, 2)}, reverse=True)
+    after = [(range(first, first + 8), length) for length in lengths]
+    # An outro of a bar or two has no room, so look back from it.
+    before = [(range(first - length, max(first - 16, 0), -1), length) for length in lengths]
+    for spots, length in after + before:
+        for bar in spots:
+            if bar + length <= bars.total and not any(b in bars.starts for b in range(bar, bar + length)):
                 return _Run(bar, bar + length)
     return None
 
 
-def _exit(bars: _Bars, last_drop: int | None, outro: int, loop: int, earliest: int, on_c: int | None) -> int | None:
+def _exit(
+    bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earliest: int, on_c: int | None
+) -> int | None:
     """Pad D: a late, still energetic spot to jump to when it's time to get out of the track."""
 
+    last_drop = max((b.drop for b in breakdowns if b.drop is not None), default=None)
+    limit = min(outro, loop) - EXIT_BARS
+
+    def lively(bar: int) -> bool:
+        return not any(b.start <= bar < (outro if b.drop is None else b.drop) for b in breakdowns)
+
     def latest(limit: int) -> int | None:
-        return next((b for b in reversed(bars.starts) if b <= limit and b < outro), None)
+        return next((b for b in reversed(bars.starts) if b <= limit and b < outro and lively(b)), None)
 
     if last_drop is not None and outro - last_drop <= SHORT_DROP_BARS:
         spot = last_drop if last_drop <= loop - EXIT_BARS else latest(loop - EXIT_BARS)
     else:
-        spot = latest(outro - EXIT_BARS)
-        if spot is None or spot < outro - EXIT_BARS - 8:
-            spot = outro - EXIT_BARS
+        spot = latest(limit)
+        if (spot is None or spot < limit - 8) and lively(limit):
+            spot = limit
     if spot is None or spot < earliest:
         spot = latest(loop - 8)
     return spot if spot is not None and spot >= earliest else on_c  # a short edit has only one drop
@@ -271,7 +284,7 @@ def plan_cues(track: Track, layout: Layout) -> Plan:
         notes.append("no room for an outro loop")
     loop_start = outro_loop.start if outro_loop else outro
     earliest = max(bar for bar, _ in main.values()) + spacing
-    way_out = _exit(bars, drops[-1] if drops else None, outro, loop_start, earliest, drops[0] if drops else None)
+    way_out = _exit(bars, breakdowns, outro, loop_start, earliest, main["C"][0] if "C" in main else None)
     if way_out is None:
         notes.append("no room for an exit cue")
     else:
