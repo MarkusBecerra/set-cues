@@ -7,18 +7,20 @@ Sets hot cues and memory cues on a whole rekordbox playlist at once, on a Mac.
 
 ## What you get
 
-| Pad | Where | Label |
-| --- | --- | --- |
-| A | first beat | `auto: first beat` |
-| B | 16 bars later | `auto: 16 bars` |
-| C | start of the breakdown | `auto: breakdown` |
-| D | first drop or chorus after the breakdown | `auto: drop` |
-| E | start of the outro, 16 to 32 bars before the end | `auto: mix out` |
-| F, G | up to two 4-bar vocal loops | `auto: vocal loop` |
-| H | 4-bar loop, 16 (or 8) bars before the end | `auto: outro loop` |
+| Pad | Color | Where | Label |
+| --- | --- | --- | --- |
+| A | purple | first beat | `auto: first beat` |
+| B | light blue | first breakdown | `auto: breakdown` |
+| C | red | first drop | `auto: drop` |
+| D | purple | the way out: the last drop, or 16 bars before the outro | `auto: outro jump` |
+| E, F, G | green | up to three 4-bar vocal loops | `auto: vocal loop` |
+| H | orange | outro loop that **starts looping by itself** | `auto: outro loop (4 bars)` |
 
-Memory cues copy A to E, and add `auto: breakdown 2` and `auto: big drop` when the track has them. Cues are never closer
-than 8 bars. If a part can't be found, that pad stays empty and the program says so.
+Memory cues count you down to the next change: first beat, every breakdown, every drop, the beat coming in after a quiet
+intro, and `auto: ending soon` about a minute before the end. They are never closer than 8 bars.
+
+If a track has no clear breakdown or drop, B and C are guesses and their labels say `(check)`. The full rules are in
+[docs/cue-system.md](docs/cue-system.md).
 
 ## Set up once
 
@@ -27,6 +29,7 @@ than 8 bars. If a part can't be found, that pad stays empty and the program says
    instead, allow it in System Settings > Privacy & Security > Open Anyway.
 3. In rekordbox, open Preferences > Analysis and turn on **Phrase** analysis, and **Vocal** if your version has it.
 4. Turn off cue export in Mixed In Key, or it will put its cues back.
+5. To see the countdown, open Preferences > View > Beat Count Display and pick **Count to the next MEMORY CUE (Beats)**.
 
 ## Use it
 
@@ -39,8 +42,8 @@ than 8 bars. If a part can't be found, that pad stays empty and the program says
    === 2 tracks to look at in "Need Cues" ===
 
      Track                              A      B      C      D      E      F      G      H      Memory  Has now
-     Club Track                         0:00   0:32   1:36   2:08   3:44   0:48   -      4:00   5       no cues
-     Older Track                        0:00   0:32   1:36   2:08   3:44   -      -      4:00   5       8 hot, 8 memory
+     Club Track                         0:00   1:36   2:08   3:12   0:48   1:04   2:10   4:00   4       no cues
+     Older Track                        0:00   1:36   2:08   3:12   -      -      -      4:00   4       8 hot, 8 memory
    ```
 
 5. If some tracks already have cues, choose:
@@ -64,7 +67,9 @@ or decide that it's fine, then remove the track from Check Grid and run again.
 4. Run it and compare the table with where you would put the cues.
 5. In rekordbox, check that:
    - [ ] all pads show up, on the beat, with their labels
-   - [ ] pads F and H loop for 4 bars
+   - [ ] pads have the colors from the table above
+   - [ ] vocal loops loop for 4 bars
+   - [ ] pad H shows as an active loop, and the track starts looping there by itself
    - [ ] memory cues show up with labels
    - [ ] moving and deleting one of the cues works
    - [ ] the cues are still there after you restart rekordbox
@@ -83,7 +88,8 @@ or decide that it's fine, then remove the track from Check Grid and run again.
 
 ## More options
 
-Change labels, playlist names and distances in `settings.toml`. From a terminal:
+Change labels, playlist names and distances in `settings.toml`. For example, `outro_loop_active = false` stops pad H from
+looping by itself, and `extra_memory_cue_bars = 16` adds a memory cue 16 bars in. From a terminal:
 
 ```
 "./Run Set Cues.command" --preview              # show the table and stop

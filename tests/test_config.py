@@ -21,8 +21,9 @@ def test_one_setting_can_be_changed(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
-    "[layout]\nsecond_cue_bar = 8", "[layout]\nsecond_cue_bars = \"8\"", "[layout]\nmin_spacing_bars = -1",
-    "[layuot]\n", "[layout", "[layout]\nmix_out_min_bars = 40",
+    "[layout]\nloop_bar = 8", "[layout]\nloop_bars = \"8\"", "[layout]\nmin_spacing_bars = -1",
+    "[layuot]\n", "[layout", "[layout]\nvocal_loops = 4", "[layout]\noutro_loop_active = 1",
+    "[layout]\nloop_bars = true",
 ])
 def test_mistakes_are_reported(tmp_path, text):
     with pytest.raises(SettingsError):

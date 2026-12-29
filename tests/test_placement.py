@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from helpers import BAR_MS, CLUB, B, C, I, O, U, V, make_track
+from helpers import BAR_MS, CLUB, B, C, D, I, O, U, V, make_track
 from set_cues.config import Layout
 from set_cues.placement import plan_cues
 
@@ -15,114 +15,187 @@ def memory(plan):
     return {c.label: c.ms / BAR_MS for c in plan.memory}
 
 
-def test_club_track_gets_the_five_main_cues_and_outro_loop():
-    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)]), Layout())
-    assert bars(plan) == {"A": 0, "B": 16, "C": 48, "D": 64, "E": 96 + 16, "H": 120}
-    assert [c.label for c in plan.hot][:5] == [
-        "auto: first beat", "auto: 16 bars", "auto: breakdown", "auto: drop", "auto: mix out"]
+# Every rule here is from the written rules in the creator's own videos, see docs/cue-system.md.
+LONG = [(0, I), (16, U), (32, C), (48, D), (64, C), (80, D), (96, C), (144, O)]  # two breakdowns, long last drop
+LONG_QUIET = [(48, 64), (80, 96)]
+
+
+def test_club_track_gets_the_creators_pads():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], vocals=[(20, 26), (66, 72), (100, 108)]), Layout())
+    assert bars(plan) == {"A": 0, "B": 48, "C": 64, "D": 96, "E": 20, "F": 66, "G": 100, "H": 120}
+    assert [c.label for c in plan.hot] == [
+        "auto: first beat", "auto: breakdown", "auto: drop", "auto: outro jump",
+        "auto: vocal loop", "auto: vocal loop", "auto: vocal loop", "auto: outro loop (4 bars)"]
+    assert [c.pad for c in plan.hot if c.active] == ["H"]
+
+
+def test_the_track_shown_in_the_video_comes_out_the_same():
+    # "Girl In The Club", read off the screen: about 184 bars at 128 BPM.
+    sections = [(0, I), (8, U), (16, C), (32, D), (40, U), (48, C), (64, U), (80, C), (94, D), (100, U), (120, C),
+                (152, C), (160, C), (168, D), (176, O)]  # fmt: skip
+    track = make_track(184, sections, quiet=[(0, 8), (32, 48), (64, 80), (94, 120), (168, 184)])
+    faster = replace(track, beats=tuple(replace(b, ms=b.ms * 120 / 128) for b in track.beats))
+    plan = plan_cues(faster, Layout())
+    at = {pad: bar * 128 / 120 for pad, bar in bars(plan).items()}
+    assert (at["A"], at["B"], at["C"], at["D"]) == (0, 32, 48, 160)
+    assert 176 < at["H"] <= 180
+    assert {bar * 128 / 120 for bar in memory(plan).values()} == {0, 8, 32, 48, 64, 80, 94, 120, 152}
 
 
 def test_first_cue_is_the_first_downbeat_not_the_first_beat():
     plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], lead_in=2), Layout())
     assert plan.pad("A").ms == 1000.0
-    assert plan.pad("B").ms == 1000.0 + 16 * BAR_MS
 
 
 def test_breakdown_follows_the_quiet_part_even_when_the_phrase_label_says_verse():
-    # The track in the video: its "bridge" is loud, and the real breakdown sits inside a verse.
+    # The first track in the videos: its "bridge" is loud, and the real breakdown sits inside a verse.
     sections = [(0, I), (16, V), (52, B), (68, V), (120, C), (184, O)]
     plan = plan_cues(make_track(216, sections, quiet=[(104, 120)]), Layout())
-    assert bars(plan)["C"] == 104
-    assert bars(plan)["D"] == 120
+    assert bars(plan)["B"] == 104 and bars(plan)["C"] == 120
 
 
 def test_breakdown_falls_back_to_phrase_labels_without_a_waveform():
     plan = plan_cues(make_track(128, CLUB, energy=False), Layout())
-    assert bars(plan)["C"] == 48 and bars(plan)["D"] == 64
+    assert bars(plan)["B"] == 48 and bars(plan)["C"] == 64
 
 
-def test_quiet_intro_and_quiet_ending_are_not_breakdowns():
-    plan = plan_cues(make_track(128, [(0, I), (16, U), (64, C), (112, O)], quiet=[(0, 16), (112, 128)]), Layout())
-    assert "C" not in bars(plan)
-    assert bars(plan)["D"] == 64
-    assert any("breakdown" in n for n in plan.notes)
+def test_by_labels_the_build_up_still_belongs_to_the_breakdown():
+    sections = [(0, I), (16, C), (48, D), (56, U), (64, C), (112, O)]
+    plan = plan_cues(make_track(128, sections, energy=False), Layout())
+    assert bars(plan)["B"] == 48 and bars(plan)["C"] == 64
 
 
-def test_missing_chorus_is_left_empty_and_reported():
+def test_drop_needs_no_chorus_label():
     plan = plan_cues(make_track(128, [(0, I), (16, U), (112, O)], quiet=[(48, 64)]), Layout())
-    assert "D" not in bars(plan)
-    assert any("drop" in n for n in plan.notes)
-
-
-def test_16_bar_cue_gives_way_when_it_crowds_the_breakdown():
-    plan = plan_cues(make_track(128, [(0, I), (36, C), (112, O)], quiet=[(20, 36)]), Layout())
-    assert "B" not in bars(plan) and bars(plan)["C"] == 20
-
-
-@pytest.mark.parametrize("outro,expected", [(104, 104), (80, 96), (124, 112), (None, 96)])
-def test_mix_out_stays_16_to_32_bars_before_the_end(outro, expected):
-    sections = [(0, I), (16, U), (64, C)] + ([(outro, O)] if outro else [])
-    assert bars(plan_cues(make_track(128, sections, quiet=[(48, 64)]), Layout()))["E"] == expected
-
-
-def test_mix_out_counts_back_from_where_the_music_ends_not_the_silence():
-    plan = plan_cues(make_track(140, CLUB, quiet=[(48, 64)], end_bar=128), Layout())
-    assert bars(plan)["E"] == 112
-
-
-def test_outro_loop_sits_16_bars_out_or_8_when_that_crowds_the_mix_out():
-    far = plan_cues(make_track(128, [(0, I), (64, C), (96, O)], quiet=[(48, 64)]), Layout())
-    near = plan_cues(make_track(128, CLUB, quiet=[(48, 64)]), Layout())
-    assert bars(far)["H"] == 112 and bars(near)["H"] == 120
-    loop = far.pad("H")
-    assert loop.loop_end_ms - loop.ms == 4 * BAR_MS
-
-
-def test_memory_cues_match_the_main_cues_plus_second_breakdown_and_big_drop():
-    sections = [(0, I), (32, U), (48, V), (64, C), (80, U), (96, V), (112, C), (128, O)]
-    track = make_track(160, sections, quiet=[(48, 64), (96, 112)])
-    levels = list(track.bar_energy)
-    levels[112:128] = [1.0] * 16
-    plan = plan_cues(replace(track, bar_energy=tuple(levels)), Layout())
-    assert memory(plan) == {
-        "auto: first beat": 0, "auto: 16 bars": 16, "auto: breakdown": 48, "auto: drop": 64,
-        "auto: breakdown 2": 96, "auto: big drop": 112, "auto: mix out": 128}
-
-
-def test_no_big_drop_when_the_first_chorus_is_the_loudest():
-    assert "auto: big drop" not in memory(plan_cues(make_track(128, CLUB, quiet=[(48, 64)]), Layout()))
-
-
-def test_vocal_loops_go_on_f_and_g_inside_the_vocal_and_clear_of_other_cues():
-    track = make_track(160, [(0, I), (64, C), (128, O)], quiet=[(48, 64)], vocals=[(24, 40), (64, 90), (100, 110)])
-    plan = plan_cues(track, Layout())
-    assert bars(plan)["F"] == 24 and bars(plan)["G"] == 72
-    assert plan.pad("F").loop_end_ms - plan.pad("F").ms == 4 * BAR_MS
-
-
-def test_snippets_shorter_than_the_loop_are_not_vocal_loops():
-    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], vocals=[(28, 30)]), Layout())
-    assert "F" not in bars(plan)
-
-
-def test_nothing_is_ever_closer_than_eight_bars():
-    for total in range(24, 200, 7):
-        for quiet in range(4, total, 5):
-            for chorus in range(0, total, 9):
-                sections = [(0, I), (chorus, C)]
-                t = make_track(total, sections, quiet=[(quiet, quiet + 10)], vocals=[(0, total)])
-                plan = plan_cues(t, Layout())
-                for group in (plan.hot, plan.memory):
-                    at = sorted(c.ms / BAR_MS for c in group)
-                    assert all(b - a >= 8 for a, b in zip(at, at[1:])), (total, quiet, chorus, at)
-                    assert all(0 <= x < total for x in at)
+    assert bars(plan)["C"] == 64
 
 
 def test_drop_is_where_the_music_comes_back_not_inside_the_breakdown():
     plan = plan_cues(make_track(128, [(0, I), (48, V), (64, C), (96, O)], quiet=[(48, 80)]), Layout())
-    assert bars(plan)["C"] == 48 and bars(plan)["D"] == 80
+    assert bars(plan)["B"] == 48 and bars(plan)["C"] == 80
+
+
+def test_the_beat_coming_in_after_the_intro_is_not_the_drop():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(0, 16), (48, 64)]), Layout())
+    assert bars(plan)["B"] == 48 and bars(plan)["C"] == 64
+    assert memory(plan)["auto: beat in"] == 16
+
+
+def test_without_a_clear_breakdown_b_and_c_are_guesses_that_say_so():
+    plan = plan_cues(make_track(128, [(0, I), (16, U), (64, C), (112, O)], quiet=[(0, 16), (112, 128)]), Layout())
+    assert (plan.pad("B").label, plan.pad("C").label) == ("auto: B (check)", "auto: C (check)")
+    assert bars(plan)["B"] == 16 and bars(plan)["C"] == 64
+    assert not any("check" in label for label in memory(plan))
+    assert len(plan.notes) == 2
 
 
 def test_a_short_quiet_moment_does_not_hide_a_labelled_breakdown():
     plan = plan_cues(make_track(128, CLUB, quiet=[(30, 32)]), Layout())
-    assert bars(plan)["C"] == 48
+    assert bars(plan)["B"] == 48
+
+
+@pytest.mark.parametrize("last_drop,expected", [(112, 112), (120, 120), (96, 128)])
+def test_exit_is_the_last_drop_or_16_bars_before_the_outro_when_that_drop_is_long(last_drop, expected):
+    sections = [(0, I), (16, U), (48, D), (64, C), (last_drop - 16, D), (last_drop, C), (128, C), (144, O)]
+    track = make_track(160, sections, quiet=[(48, 64), (last_drop - 16, last_drop)])
+    assert bars(plan_cues(track, Layout()))["D"] == expected
+
+
+def test_exit_moves_to_a_later_phrase_when_the_track_has_one_drop():
+    sections = [(0, I), (32, D), (48, C), (64, C), (80, O)]
+    assert bars(plan_cues(make_track(96, sections, quiet=[(32, 48)]), Layout()))["D"] == 64
+
+
+def test_exit_shares_the_spot_with_the_drop_on_a_short_edit():
+    plan = plan_cues(make_track(56, [(0, I), (16, D), (32, C), (48, O)], quiet=[(16, 32)]), Layout())
+    assert bars(plan)["C"] == bars(plan)["D"] == 32
+
+
+@pytest.mark.parametrize("sections,start,length", [
+    ([(112, O)], 120, 4),  # 16 bars of outro: wait 8
+    ([(120, O)], 121, 4),  # short: one bar in, away from the crash
+    ([(112, O), (120, O)], 121, 4),  # never on the first bar of a phrase
+    ([(124, O)], 125, 2),  # 4 bars don't fit
+])
+def test_outro_loop(sections, start, length):
+    head = [(0, I), (16, U), (48, D), (64, C)]
+    loop = plan_cues(make_track(128, head + sections, quiet=[(48, 64)]), Layout()).pad("H")
+    assert loop.ms / BAR_MS == start and loop.loop_end_ms - loop.ms == length * BAR_MS
+    assert loop.loop_beats == length * 4 and loop.label == f"auto: outro loop ({length} bars)"
+
+
+def test_outro_counts_back_from_where_the_music_ends_not_the_silence():
+    plan = plan_cues(make_track(140, CLUB, quiet=[(48, 64)], end_bar=128), Layout())
+    assert bars(plan)["H"] == 120
+
+
+def test_the_outro_loop_can_be_left_inactive():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)]), Layout(outro_loop_active=False))
+    assert not plan.pad("H").active
+
+
+def test_memory_cues_count_down_to_every_breakdown_and_drop_and_the_end():
+    plan = plan_cues(make_track(160, LONG, quiet=LONG_QUIET), Layout())
+    assert memory(plan) == {
+        "auto: first beat": 0, "auto: breakdown": 48, "auto: drop": 64, "auto: breakdown 2": 80, "auto: drop 2": 96,
+        "auto: ending soon": 144}  # fmt: skip
+
+
+def test_ending_soon_prefers_45_to_65_seconds_and_is_left_out_under_30():
+    head = [(0, I), (16, U), (48, D), (64, C)]
+    def ending(*starts):
+        track = make_track(128, head + [(b, C) for b in starts] + [(120, O)], quiet=[(48, 64)])
+        return memory(plan_cues(track, Layout())).get("auto: ending soon")
+    assert ending(88, 100, 112) == 100
+    assert ending(112) == 112
+    assert ending(114) is None
+
+
+def test_tracks_over_ten_minutes_get_no_breakdown_memory_cues():
+    plan = plan_cues(make_track(320, [(0, I), (48, D), (64, C), (290, O)], quiet=[(48, 64)]), Layout())
+    assert list(memory(plan)) == ["auto: first beat", "auto: drop", "auto: ending soon"]
+
+
+def test_never_more_memory_cues_than_rekordbox_allows():
+    quiet = [(b, b + 8) for b in range(16, 200, 16)]
+    plan = plan_cues(make_track(250, [(0, I), (216, C), (224, C), (240, O)], quiet=quiet), Layout())
+    assert len(plan.memory) == 10
+    assert {"auto: breakdown", "auto: drop", "auto: ending soon"} <= set(memory(plan))
+
+
+def test_an_extra_memory_cue_after_16_bars_can_be_turned_on():
+    track = make_track(128, CLUB, quiet=[(48, 64)])
+    assert 16 not in memory(plan_cues(track, Layout())).values()
+    assert memory(plan_cues(track, Layout(extra_memory_cue_bars=16)))["auto: 16 bars"] == 16
+
+
+def test_one_long_vocal_fills_the_pads_without_landing_on_another_cue():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], vocals=[(48, 90)]), Layout())
+    assert [bars(plan)[p] for p in "EFG"] == [49, 57, 65]
+
+
+def test_vocals_near_a_cue_still_get_a_loop():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], vocals=[(50, 55)]), Layout())
+    assert bars(plan)["E"] == 50
+
+
+def test_snippets_shorter_than_the_loop_are_not_vocal_loops():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], vocals=[(28, 30)]), Layout())
+    assert "E" not in bars(plan)
+
+
+def test_memory_cues_and_loops_keep_their_distance_on_any_track():
+    for total in range(2, 200, 7):
+        for quiet in range(0, total, 5):
+            for chorus in range(0, total, 9):
+                for outro in (None, total * 3 // 4, total - 5):
+                    sections = [(0, I), (chorus, C)] + ([(outro, O)] if outro and outro > chorus else [])
+                    t = make_track(total, sections, quiet=[(quiet, quiet + 10)], vocals=[(0, total)])
+                    plan = plan_cues(t, Layout())
+                    loops = [c for c in plan.hot if c.loop_end_ms]
+                    for group in (loops, plan.memory):
+                        at = sorted(c.ms / BAR_MS for c in group)
+                        assert all(b - a >= 8 for a, b in zip(at, at[1:])), (total, quiet, chorus, outro, at)
+                    assert all(0 <= c.ms < (c.loop_end_ms or c.ms + 1) <= total * BAR_MS for c in plan.cues)
+                    main = [bars(plan)[p] for p in "ABCD" if p in bars(plan)]
+                    assert main == sorted(main), (total, quiet, chorus, outro, main)

@@ -64,6 +64,7 @@ class Cue:
     ms: float
     loop_end_ms: float | None = None
     loop_beats: int = 0
+    active: bool = False  # starts looping by itself when playback reaches it
 
 
 @dataclass(frozen=True)

@@ -20,11 +20,14 @@ from pyrekordbox.utils import get_rekordbox_pid
 
 from . import analysis
 from .model import Cue, Plan, Track
+from .placement import MAX_MEMORY_CUES
 
 # Pad D is 5, not 4: rekordbox uses 4 for the active memory loop.
 PAD_KIND = {"A": 1, "B": 2, "C": 3, "D": 5, "E": 6, "F": 7, "G": 8, "H": 9}
+# Numbers in rekordbox's hot cue colour palette, one colour for each kind of cue.
+PURPLE, LIGHT_BLUE, RED, GREEN, ORANGE = 56, 5, 42, 22, 38
+PAD_COLOR = {"A": PURPLE, "B": LIGHT_BLUE, "C": RED, "D": PURPLE, "E": GREEN, "F": GREEN, "G": GREEN, "H": ORANGE}
 MP3 = 1
-MAX_MEMORY_CUES = 10
 
 
 class LibraryError(Exception):
@@ -281,8 +284,8 @@ class Library:
             OutMpegAbs=0,
             Kind=PAD_KIND[cue.pad] if cue.pad else 0,
             Color=-1 if cue.pad else 255,
-            ColorTableIndex=0,  # rekordbox then uses its own colour for each pad
-            ActiveLoop=0,
+            ColorTableIndex=PAD_COLOR[cue.pad] if cue.pad else 0,
+            ActiveLoop=int(cue.active),
             Comment=cue.label,
             **loop,
         )

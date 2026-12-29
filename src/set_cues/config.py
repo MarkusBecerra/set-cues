@@ -7,31 +7,32 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 
+MAY_BE_ZERO = ("vocal_loops", "extra_memory_cue_bars")
+
+
 class SettingsError(Exception):
     """The settings file has a mistake in it."""
 
 
 @dataclass(frozen=True)
 class Layout:
-    second_cue_bars: int = 16  # pad B, counted from the first downbeat
-    min_spacing_bars: int = 8  # no two cues sit closer than this
-    mix_out_min_bars: int = 16  # pad E stays between these two, counted back from the end
-    mix_out_max_bars: int = 32
-    outro_loop_bars_from_end: int = 16
-    outro_loop_fallback_bars: int = 8
+    min_spacing_bars: int = 8  # memory cues, and loops among themselves, are never closer than this
     loop_bars: int = 4
-    vocal_loops: int = 2  # pads F and G
+    vocal_loops: int = 3  # pads E, F and G
+    outro_loop_active: bool = True  # pad H starts looping by itself
     quiet_level: float = 0.6  # a bar is "quiet" below this share of the track's usual loudness
+    extra_memory_cue_bars: int = 0  # one more memory cue this many bars in; 0 for none
 
     label_start: str = "auto: first beat"
-    label_second: str = "auto: 16 bars"
     label_breakdown: str = "auto: breakdown"
     label_drop: str = "auto: drop"
-    label_mix_out: str = "auto: mix out"
+    label_check_b: str = "auto: B (check)"
+    label_check_c: str = "auto: C (check)"
+    label_exit: str = "auto: outro jump"
     label_vocal: str = "auto: vocal loop"
     label_outro_loop: str = "auto: outro loop"
-    label_breakdown_2: str = "auto: breakdown 2"
-    label_big_drop: str = "auto: big drop"
+    label_beat_in: str = "auto: beat in"
+    label_ending_soon: str = "auto: ending soon"
 
 
 @dataclass(frozen=True)
@@ -57,8 +58,10 @@ def _section(cls, data: object, name: str):
         default = known[key].default
         if isinstance(default, str):
             ok = isinstance(value, str) and value.strip() != ""
+        elif isinstance(default, bool):
+            ok = isinstance(value, bool)
         elif isinstance(default, int):
-            ok = isinstance(value, int) and not isinstance(value, bool) and value >= (0 if key == "vocal_loops" else 1)
+            ok = isinstance(value, int) and not isinstance(value, bool) and value >= (0 if key in MAY_BE_ZERO else 1)
         else:
             ok = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 1
         if not ok:
@@ -78,10 +81,8 @@ def load_settings(path: Path | None) -> Settings:
     if unknown := set(data) - {"layout", "playlists"}:
         raise SettingsError(f"Unknown section in the settings file: {', '.join(sorted(unknown))}")
     layout = _section(Layout, data.get("layout", {}), "layout")
-    if layout.vocal_loops > 2:
-        raise SettingsError("[layout] vocal_loops can be 0, 1 or 2, because only pads F and G are free.")
-    if layout.mix_out_min_bars > layout.mix_out_max_bars:
-        raise SettingsError("[layout] mix_out_min_bars can't be larger than mix_out_max_bars.")
+    if layout.vocal_loops > 3:
+        raise SettingsError("[layout] vocal_loops can be 0 to 3, because only pads E, F and G are free.")
     playlists = _section(Playlists, data.get("playlists", {}), "playlists")
     if len({playlists.todo, playlists.done, playlists.check_grid}) < 3:
         raise SettingsError("[playlists] needs three different names.")

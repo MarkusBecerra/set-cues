@@ -7,22 +7,20 @@ done = "Cues Done"          # finished tracks go here and are skipped next time
 check_grid = "Check Grid"   # tracks whose beat grid looks wrong go here
 
 [layout]
-second_cue_bars = 16            # pad B: this many bars after the first beat
-min_spacing_bars = 8            # no two cues closer than this
-mix_out_min_bars = 16           # pad E: at least this many bars before the end
-mix_out_max_bars = 32           #        and at most this many
-outro_loop_bars_from_end = 16   # pad H: where the outro loop starts, counted back from the end
-outro_loop_fallback_bars = 8    #        used when 16 would sit too close to pad E
+min_spacing_bars = 8            # memory cues are never closer than this, and neither are two loops
 loop_bars = 4                   # length of the vocal and outro loops
-vocal_loops = 2                 # pads F and G: 0, 1 or 2
+vocal_loops = 3                 # pads E, F and G: 0 to 3
+outro_loop_active = true        # pad H starts looping by itself when the track gets there
 quiet_level = 0.6               # a breakdown is quieter than this share of the loud parts (0 to 1)
+extra_memory_cue_bars = 0       # 16 adds a memory cue 16 bars in; 0 for none
 
 label_start = "auto: first beat"
-label_second = "auto: 16 bars"
 label_breakdown = "auto: breakdown"
 label_drop = "auto: drop"
-label_mix_out = "auto: mix out"
+label_check_b = "auto: B (check)"
+label_check_c = "auto: C (check)"
+label_exit = "auto: outro jump"
 label_vocal = "auto: vocal loop"
 label_outro_loop = "auto: outro loop"
-label_breakdown_2 = "auto: breakdown 2"
-label_big_drop = "auto: big drop"
+label_beat_in = "auto: beat in"
+label_ending_soon = "auto: ending soon"
