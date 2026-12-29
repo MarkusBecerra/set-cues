@@ -128,7 +128,15 @@ def test_a_very_long_outro_does_not_trap_the_track_in_a_loop_far_from_the_end():
     sections = [(0, I), (32, D), (48, C), (80, O)]
     plan = plan_cues(make_track(160, sections, quiet=[(32, 48), (96, 112)]), Layout())
     assert bars(plan)["H"] == 136
-    assert memory(plan)["auto: breakdown 2"] == 96 and memory(plan)["auto: drop 2"] == 112
+    # The rest still goes by the outro that rekordbox found.
+    assert bars(plan)["D"] == bars(plan)["C"] == 48
+    assert "auto: breakdown 2" not in memory(plan)
+
+
+def test_a_long_outro_keeps_the_exit_and_the_guesses_out_of_it():
+    sections = [(0, I), (48, D), (80, C), (112, O)]
+    assert bars(plan_cues(make_track(160, sections, quiet=[(48, 80)]), Layout()))["D"] == 80
+    assert "C" not in bars(plan_cues(make_track(160, [(0, I), (16, C), (80, O)]), Layout()))
 
 
 def test_a_tiny_outro_puts_the_loop_just_before_it():
@@ -137,18 +145,37 @@ def test_a_tiny_outro_puts_the_loop_just_before_it():
     assert bars(plan)["D"] <= 122 - 16
 
 
-@pytest.mark.parametrize("sections,quiet,total,energy", [
-    ([(0, I), (16, D), (32, C), (64, D), (80, C), (88, O)], [(16, 32), (64, 80)], 96, True),
-    ([(0, I), (16, D), (48, C), (80, C), (96, D), (112, O)], [], 128, False),
+def test_the_outro_loop_never_traps_the_track_before_its_last_drop():
+    sections = [(0, I), (32, D), (48, C), (106, D), (122, C), (126, O)]
+    loop = plan_cues(make_track(128, sections, quiet=[(32, 48), (106, 122)]), Layout()).pad("H")
+    assert loop.ms / BAR_MS == 124 and loop.loop_beats == 8
+
+
+@pytest.mark.parametrize("sections,quiet,total,energy,expected", [
+    ([(0, I), (16, D), (32, C), (64, D), (80, C), (88, O)], [(16, 32), (64, 80)], 96, True, 48),
+    ([(0, I), (16, D), (48, C), (80, C), (96, D), (112, O)], [], 128, False, 80),
 ])
-def test_exit_never_jumps_into_a_breakdown(sections, quiet, total, energy):
+def test_exit_never_jumps_into_a_breakdown(sections, quiet, total, energy, expected):
     plan = plan_cues(make_track(total, sections, quiet=quiet, energy=energy), Layout())
-    assert bars(plan)["D"] == 80
+    assert bars(plan)["D"] == expected
 
 
-def test_exit_can_share_a_guessed_drop():
+def test_exit_is_left_out_when_the_only_spot_left_is_a_guess_inside_a_breakdown():
     plan = plan_cues(make_track(128, [(0, I), (16, C), (80, D), (96, U), (112, O)], energy=False), Layout())
-    assert plan.pad("C").label == "auto: C (check)" and bars(plan)["C"] == bars(plan)["D"] == 96
+    assert plan.pad("C").label == "auto: C (check)" and "D" not in bars(plan)
+    assert "no room for an exit cue" in plan.notes
+
+
+def test_exit_goes_before_a_breakdown_that_runs_into_the_outro():
+    sections = [(0, I), (48, D), (64, C), (128, O)]
+    plan = plan_cues(make_track(144, sections, quiet=[(48, 64), (110, 128)]), Layout())
+    assert bars(plan)["D"] == 94
+
+
+def test_exit_skips_a_drop_that_goes_straight_back_to_quiet():
+    sections = [(0, I), (32, D), (40, C), (64, D), (80, D), (96, O)]
+    plan = plan_cues(make_track(112, sections, quiet=[(32, 40), (64, 78), (80, 96)]), Layout())
+    assert bars(plan)["D"] == 48
 
 
 def test_outro_counts_back_from_where_the_music_ends_not_the_silence():

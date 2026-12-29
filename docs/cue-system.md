@@ -39,7 +39,7 @@ breakdowns.
 - The creator's tool also listens for crashes and fills around the outro loop. Ours only goes by the phrases.
 - The creator's tool listens for a steady kick to find the beat coming in. Ours goes by loudness.
 - "Ending soon" is left out when no phrase starts 30 to 90 seconds before the end.
-- An outro longer than 32 bars counts as 32, so that the loop on H can't trap a track early. In an outro of a bar or two, H
-  goes just before it.
+- H is never more than 24 bars before the end, so that its loop can't trap a track early. In an outro of a bar or two, H goes
+  just before it.
 - D never lands inside a breakdown.
 - The names of the memory cue labels are ours. The full label on pad D is cut off in the videos ("auto: outro ju…").

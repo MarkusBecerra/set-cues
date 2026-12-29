@@ -19,7 +19,7 @@ from .model import Cue, Plan, Section, Track
 SNAP_BARS = 2  # a loudness change this close to a phrase boundary belongs to that boundary
 SHORT_DROP_BARS = 32  # pad D goes to the start of the last drop when that drop is no longer than this
 EXIT_BARS = 16  # otherwise this far before the outro, and always at least this far before the outro loop
-MAX_OUTRO_BARS = 32  # an outro longer than this is cut to it, or the loop on pad H would trap the track early
+MAX_OUTRO_BARS = 32  # the loop on pad H starts no earlier than this before the end, or it would trap the track
 LONG_OUTRO_BARS = 16  # in an outro this long, the loop waits 8 bars
 ENDING_SOON_S = (45, 65)  # how long before the end the "ending soon" cue should sit
 ENDING_SOON_LIMITS_S = (30, 90)
@@ -104,7 +104,7 @@ def _quiet_runs(bars: _Bars, layout: Layout) -> list[_Run]:
 
 def _outro_start(bars: _Bars) -> int:
     if outros := bars.runs_of(Section.OUTRO):
-        return max(outros[-1].start, bars.total - MAX_OUTRO_BARS)
+        return outros[-1].start
     near_end = [b for b in bars.starts if 8 <= bars.total - b <= MAX_OUTRO_BARS]
     return near_end[-1] if near_end else max(bars.total - 16, 0)
 
@@ -144,11 +144,13 @@ def _next_change(bars: _Bars, after: int, before: int, spacing: int) -> int | No
 
 def _outro_loop(bars: _Bars, outro: int, layout: Layout) -> _Run | None:
     """A loop inside one phrase, never on its first bar, where the crash of the change still rings."""
+    outro = max(outro, bars.total - MAX_OUTRO_BARS)
     first = outro + (8 if bars.total - outro >= LONG_OUTRO_BARS else 0)
     lengths = sorted({layout.loop_bars, min(layout.loop_bars, 2)}, reverse=True)
     after = [(range(first, first + 8), length) for length in lengths]
-    # An outro of a bar or two has no room, so look back from it.
-    before = [(range(first - length, max(first - 16, 0), -1), length) for length in lengths]
+    # An outro of a bar or two has no room, so look in the phrase before it.
+    previous = max((b for b in bars.starts if b < first), default=0)
+    before = [(range(first - length, previous, -1), length) for length in lengths]
     for spots, length in after + before:
         for bar in spots:
             if bar + length <= bars.total and not any(b in bars.starts for b in range(bar, bar + length)):
@@ -160,25 +162,34 @@ def _exit(
     bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earliest: int, on_c: int | None
 ) -> int | None:
     """Pad D: a late, still energetic spot to jump to when it's time to get out of the track."""
-
     last_drop = max((b.drop for b in breakdowns if b.drop is not None), default=None)
-    limit = min(outro, loop) - EXIT_BARS
+
+    def breakdown_at(bar: int) -> _Breakdown | None:
+        return next((b for b in breakdowns if b.start <= bar < (outro if b.drop is None else b.drop)), None)
 
     def lively(bar: int) -> bool:
-        return not any(b.start <= bar < (outro if b.drop is None else b.drop) for b in breakdowns)
+        return breakdown_at(bar) is None
 
     def latest(limit: int) -> int | None:
         return next((b for b in reversed(bars.starts) if b <= limit and b < outro and lively(b)), None)
 
-    if last_drop is not None and outro - last_drop <= SHORT_DROP_BARS:
-        spot = last_drop if last_drop <= loop - EXIT_BARS else latest(loop - EXIT_BARS)
-    else:
+    def way_out() -> int:
+        limit = min(outro, loop) - EXIT_BARS
+        while (quiet := breakdown_at(limit)) is not None:
+            limit = quiet.start - EXIT_BARS  # just as far before the breakdown instead
         spot = latest(limit)
-        if (spot is None or spot < limit - 8) and lively(limit):
-            spot = limit
-    if spot is None or spot < earliest:
+        return spot if spot is not None and spot >= max(limit - 8, earliest) else limit
+
+    if last_drop is not None and outro - last_drop <= SHORT_DROP_BARS:
+        fits = last_drop <= loop - EXIT_BARS and lively(last_drop)
+        spot = last_drop if fits else way_out()
+    else:
+        spot = way_out()
+    if spot < earliest:
         spot = latest(loop - 8)
-    return spot if spot is not None and spot >= earliest else on_c  # a short edit has only one drop
+    if spot is not None and spot >= earliest:
+        return spot
+    return on_c if on_c is not None and lively(on_c) else None  # a short edit has only one drop
 
 
 def _vocal_loops(bars: _Bars, track: Track, layout: Layout, pads: set[int], outro_loop: int | None) -> list[int]:
