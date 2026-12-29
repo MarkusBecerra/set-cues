@@ -41,5 +41,5 @@ breakdowns.
 - "Ending soon" is left out when no phrase starts 30 to 90 seconds before the end.
 - H is never more than 24 bars before the end, so that its loop can't trap a track early. In an outro of a bar or two, H goes
   just before it.
-- D never lands inside a breakdown.
+- D never lands inside a breakdown. Where a phrase is very long, D may sit in the middle of it, 16 bars ahead of the next quiet part.
 - The names of the memory cue labels are ours. The full label on pad D is cut off in the videos ("auto: outro ju…").
