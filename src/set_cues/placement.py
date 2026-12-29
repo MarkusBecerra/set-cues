@@ -36,7 +36,8 @@ class _Run:
 @dataclass(frozen=True)
 class _Breakdown:
     start: int
-    drop: int | None  # where the full energy comes back
+    end: int
+    drop: int | None  # where the full energy comes back, if it does before the outro
 
 
 class _Bars:
@@ -121,7 +122,9 @@ def _breakdowns(bars: _Bars, quiet: list[_Run], outro: int, layout: Layout) -> l
         return shortest <= run.start < outro and run.end - run.start >= shortest and run.end < bars.total
 
     inner = [_Run(bars.snap(r.start), bars.snap(r.end)) for r in quiet if r.start > 0 and r.end < bars.total]
-    if found := [_Breakdown(r.start, r.end if r.end < outro else None) for r in inner if usable(r)]:
+    # A long outro that is loud right after a breakdown is really the drop.
+    last = outro if bars.total - outro >= LONG_OUTRO_BARS else outro - 1
+    if found := [_Breakdown(r.start, r.end, r.end if r.end <= last else None) for r in inner if usable(r)]:
         return found
 
     # Going by labels, the build-up after a "down" part still belongs to the breakdown.
@@ -130,7 +133,8 @@ def _breakdowns(bars: _Bars, quiet: list[_Run], outro: int, layout: Layout) -> l
         for run in filter(usable, bars.runs_of(section)):
             if found and (found[-1].drop is None or run.start < found[-1].drop):
                 continue
-            found.append(_Breakdown(run.start, next((c for c in choruses if run.end <= c < outro), None)))
+            drop = next((c for c in choruses if run.end <= c < outro), None)
+            found.append(_Breakdown(run.start, drop or run.end, drop))
         if found:
             break
     return found
@@ -142,15 +146,15 @@ def _next_change(bars: _Bars, after: int, before: int, spacing: int) -> int | No
     return next((b for b in changes if after + spacing <= b < before), None)
 
 
-def _outro_loop(bars: _Bars, outro: int, layout: Layout) -> _Run | None:
+def _outro_loop(bars: _Bars, outro: int, last_cue: int, layout: Layout) -> _Run | None:
     """A loop inside one phrase, never on its first bar, where the crash of the change still rings."""
     outro = max(outro, bars.total - MAX_OUTRO_BARS)
     first = outro + (8 if bars.total - outro >= LONG_OUTRO_BARS else 0)
     lengths = sorted({layout.loop_bars, min(layout.loop_bars, 2)}, reverse=True)
     after = [(range(first, first + 8), length) for length in lengths]
-    # An outro of a bar or two has no room, so look in the phrase before it.
-    previous = max((b for b in bars.starts if b < first), default=0)
-    before = [(range(first - length, previous, -1), length) for length in lengths]
+    # An outro of a bar or two has no room, so look back from it, but never past the last drop.
+    earliest = max(last_cue + 1, bars.total - 24)
+    before = [(range(first - length, earliest - 1, -1), length) for length in lengths]
     for spots, length in after + before:
         for bar in spots:
             if bar + length <= bars.total and not any(b in bars.starts for b in range(bar, bar + length)):
@@ -162,33 +166,26 @@ def _exit(
     bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earliest: int, on_c: int | None
 ) -> int | None:
     """Pad D: a late, still energetic spot to jump to when it's time to get out of the track."""
-    last_drop = max((b.drop for b in breakdowns if b.drop is not None), default=None)
-
-    def breakdown_at(bar: int) -> _Breakdown | None:
-        return next((b for b in breakdowns if b.start <= bar < (outro if b.drop is None else b.drop)), None)
 
     def lively(bar: int) -> bool:
-        return breakdown_at(bar) is None
+        return not any(b.start <= bar < b.end for b in breakdowns)
 
-    def latest(limit: int) -> int | None:
-        return next((b for b in reversed(bars.starts) if b <= limit and b < outro and lively(b)), None)
+    drops = [b.drop for b in breakdowns if b.drop is not None]
+    spots = {*bars.starts, *drops}
+    for quieter in (outro, *(b.start for b in breakdowns)):
+        # Where a phrase is too long to help, any bar this far ahead of a quieter part will do.
+        bar = quieter - EXIT_BARS
+        if not any(max(bar - 8, earliest) <= b <= bar for b in bars.starts):
+            spots.add(bar)
+    spots = {b for b in spots if earliest <= b < outro and lively(b)}
 
-    def way_out() -> int:
-        limit = min(outro, loop) - EXIT_BARS
-        while (quiet := breakdown_at(limit)) is not None:
-            limit = quiet.start - EXIT_BARS  # just as far before the breakdown instead
-        spot = latest(limit)
-        return spot if spot is not None and spot >= max(limit - 8, earliest) else limit
-
-    if last_drop is not None and outro - last_drop <= SHORT_DROP_BARS:
-        fits = last_drop <= loop - EXIT_BARS and lively(last_drop)
-        spot = last_drop if fits else way_out()
-    else:
-        spot = way_out()
-    if spot < earliest:
-        spot = latest(loop - 8)
-    if spot is not None and spot >= earliest:
-        return spot
+    room = [b for b in spots if b <= loop - EXIT_BARS]
+    if drops and drops[-1] in room and outro - drops[-1] <= SHORT_DROP_BARS:
+        return drops[-1]
+    before_outro = [b for b in room if b <= outro - EXIT_BARS]
+    for choice in (before_outro, room, [b for b in spots if b <= loop - 8]):
+        if choice:
+            return max(choice)
     return on_c if on_c is not None and lively(on_c) else None  # a short edit has only one drop
 
 
@@ -290,7 +287,7 @@ def plan_cues(track: Track, layout: Layout) -> Plan:
         elif not part:
             notes.append(f"no clear {name}, so check pad {pad}")
 
-    outro_loop = _outro_loop(bars, outro, layout)
+    outro_loop = _outro_loop(bars, outro, max([*drops, *(bar for bar, _ in main.values())]), layout)
     if outro_loop is None:
         notes.append("no room for an outro loop")
     loop_start = outro_loop.start if outro_loop else outro

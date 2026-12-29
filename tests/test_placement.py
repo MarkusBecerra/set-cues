@@ -129,13 +129,13 @@ def test_a_very_long_outro_does_not_trap_the_track_in_a_loop_far_from_the_end():
     plan = plan_cues(make_track(160, sections, quiet=[(32, 48), (96, 112)]), Layout())
     assert bars(plan)["H"] == 136
     # The rest still goes by the outro that rekordbox found.
-    assert bars(plan)["D"] == bars(plan)["C"] == 48
+    assert bars(plan)["D"] == 64
     assert "auto: breakdown 2" not in memory(plan)
 
 
 def test_a_long_outro_keeps_the_exit_and_the_guesses_out_of_it():
     sections = [(0, I), (48, D), (80, C), (112, O)]
-    assert bars(plan_cues(make_track(160, sections, quiet=[(48, 80)]), Layout()))["D"] == 80
+    assert bars(plan_cues(make_track(160, sections, quiet=[(48, 80)]), Layout()))["D"] == 96
     assert "C" not in bars(plan_cues(make_track(160, [(0, I), (16, C), (80, O)]), Layout()))
 
 
@@ -160,8 +160,37 @@ def test_exit_never_jumps_into_a_breakdown(sections, quiet, total, energy, expec
     assert bars(plan)["D"] == expected
 
 
+def test_exit_can_share_a_guess_that_is_not_quiet():
+    sections = [(0, I), (64, V), (108, D), (148, V), (164, U), (184, O)]
+    plan = plan_cues(make_track(192, sections, energy=False), Layout())
+    assert plan.pad("C").label == "auto: C (check)" and bars(plan)["D"] in (148, 164)
+
+
+def test_exit_takes_the_latest_lively_spot_between_late_breakdowns():
+    sections = [(0, I), (16, D), (32, C), (64, D), (84, C), (96, D), (112, C), (120, O)]
+    plan = plan_cues(make_track(128, sections, quiet=[(16, 32), (64, 84), (96, 112)]), Layout())
+    assert bars(plan)["D"] == 84
+
+
+def test_exit_keeps_16_bars_of_room_when_a_phrase_allows_it():
+    sections = [(0, I), (20, V), (28, D), (32, V), (36, C), (44, C), (68, U), (84, U), (92, O)]
+    plan = plan_cues(make_track(96, sections, quiet=[(36, 52), (72, 80)]), Layout())
+    assert bars(plan)["D"] == 68
+
+
+def test_a_long_loud_outro_right_after_a_breakdown_is_the_drop():
+    plan = plan_cues(make_track(128, [(0, I), (48, D), (64, O)], quiet=[(48, 64)]), Layout())
+    assert bars(plan)["C"] == bars(plan)["D"] == 64 and bars(plan)["H"] == 104
+
+
+def test_a_tiny_outro_after_a_tiny_phrase_still_gets_a_loop():
+    sections = [(0, I), (48, D), (64, C), (124, U), (126, O)]
+    assert bars(plan_cues(make_track(128, sections, quiet=[(48, 64)]), Layout()))["H"] == 120
+
+
 def test_exit_is_left_out_when_the_only_spot_left_is_a_guess_inside_a_breakdown():
-    plan = plan_cues(make_track(128, [(0, I), (16, C), (80, D), (96, U), (112, O)], energy=False), Layout())
+    sections = [(0, I), (16, C), (80, D), (96, U), (112, O)]
+    plan = plan_cues(make_track(128, sections, quiet=[(80, 118)]), Layout())
     assert plan.pad("C").label == "auto: C (check)" and "D" not in bars(plan)
     assert "no room for an exit cue" in plan.notes
 
