@@ -90,7 +90,9 @@ def is_variable_bitrate_mp3(path: Path) -> bool:
     """True for VBR and ABR files, where rekordbox needs seek data that we can't work out yet.
 
     Encoders usually mark the first frame: "Xing" or "VBRI" for variable bitrate, "Info" for constant. Some leave the
-    mark out, so the bitrates of the frames themselves are compared too.
+    mark out, so the bitrates of the frames themselves are compared too. One different frame is enough: rekordbox
+    is reported to go by any change (https://github.com/M-Igashi/baken/pull/401), and a skipped track is easy to spot,
+    while cues in the wrong place are not.
     """
     data = path.read_bytes()
     start = 0
@@ -98,7 +100,9 @@ def is_variable_bitrate_mp3(path: Path) -> bool:
         start = 10 + (data[6] << 21 | data[7] << 14 | data[8] << 7 | data[9])
     frames = _mp3_frames(data, start)
     first = next(frames, None)
-    head = data[first[0] if first else start :][:512]
+    head = data[start : start + 512]
+    if first:
+        head += data[first[0] : first[0] + 512]
     if b"Xing" in head or b"VBRI" in head:
         return True
     bitrates = {bitrate for _, bitrate in frames}

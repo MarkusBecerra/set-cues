@@ -27,6 +27,8 @@ VARIABLE = frame(128) * 30 + frame(192) * 10
     (frame(128, b"Info") + CONSTANT, False),  # the marker frame has its own bitrate, which doesn't count
     (frame(128, b"Info") + VARIABLE, True),
     (frame(128, b"Xing") + CONSTANT, True),  # rekordbox goes by this marker, whatever the frames say
+    (frame(128, b"Xing") + bytes(50) + CONSTANT, True),  # a few stray bytes after the marked frame
+    (CONSTANT + frame(128) + CONSTANT, True),  # rekordbox counts any change of bitrate
     (frame(128, b"Info") + CONSTANT + b"TAG" + bytes(125), False),
     (tag(bytes(500)) + CONSTANT, False),
     (tag(bytes(500)) + VARIABLE, True),
