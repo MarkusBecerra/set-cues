@@ -1,6 +1,6 @@
 """Decide where the cues go on one track. Pure arithmetic on bars, no rekordbox and no files.
 
-The rules follow the cue system of the DJ in the reference videos. docs/cue-system.md has them in words.
+The pads are Markus's. How each spot is found follows the DJ in the reference videos. docs/cue-system.md has the rules.
 
 Positions are bar numbers counted from the first downbeat, so every cue lands on the first beat of a bar.
 """
@@ -17,7 +17,7 @@ from .config import Layout
 from .model import Cue, Plan, Section, Track
 
 SNAP_BARS = 2  # a loudness change this close to a phrase boundary belongs to that boundary
-SHORT_DROP_BARS = 32  # pad D goes to the start of the last drop when that drop is no longer than this
+SHORT_DROP_BARS = 32  # pad E goes to the start of the last drop when that drop is no longer than this
 EXIT_BARS = 16  # otherwise this far before the outro, and always at least this far before the outro loop
 MAX_OUTRO_BARS = 32  # the loop on pad H starts no earlier than this before the end, or it would trap the track
 LONG_OUTRO_BARS = 16  # in an outro this long, the loop waits 8 bars
@@ -162,10 +162,8 @@ def _outro_loop(bars: _Bars, outro: int, last_cue: int, layout: Layout) -> _Run 
     return None
 
 
-def _exit(
-    bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earliest: int, on_c: int | None
-) -> int | None:
-    """Pad D: a late, still energetic spot to jump to when it's time to get out of the track."""
+def _exit(bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earliest: int) -> int | None:
+    """Pad E: a late, still energetic spot to jump to when it's time to get out of the track."""
 
     def lively(bar: int) -> bool:
         return not any(b.start <= bar < b.end for b in breakdowns)
@@ -186,11 +184,11 @@ def _exit(
     for choice in (before_outro, room, [b for b in spots if b <= loop - 8]):
         if choice:
             return max(choice)
-    return on_c if on_c is not None and lively(on_c) else None  # a short edit has only one drop
+    return None
 
 
 def _vocal_loops(bars: _Bars, track: Track, layout: Layout, pads: set[int], outro_loop: int | None) -> list[int]:
-    """Up to three spots in the vocals. One from each vocal first, then more from the long ones."""
+    """Spots in the vocals. One from each vocal first, then more from the long ones."""
     spans = []
     for span in sorted(track.vocals, key=lambda s: s.start_ms):
         spans.append([
@@ -229,7 +227,9 @@ def _ending_soon(bars: _Bars, last_change: int, spacing: int) -> int | None:
     return min(spots, key=lambda b: (max(low - left[b], left[b] - high, 0), abs(left[b] - (low + high) / 2)), default=None)
 
 
-def _memory(bars: _Bars, quiet: list[_Run], breakdowns: list[_Breakdown], layout: Layout) -> dict[int, str]:
+def _memory(
+    bars: _Bars, quiet: list[_Run], breakdowns: list[_Breakdown], outro: int, layout: Layout
+) -> dict[int, str]:
     """Countdown markers: only where something really changes, so the next one is always worth waiting for."""
     spacing = layout.min_spacing_bars
     drops = [b.drop for b in breakdowns if b.drop is not None]
@@ -249,8 +249,12 @@ def _memory(bars: _Bars, quiet: list[_Run], breakdowns: list[_Breakdown], layout
     if quiet and quiet[0].start == 0:
         wanted.append((bars.snap(quiet[0].end), layout.label_beat_in))
     wanted += all_starts[1:]
-    if layout.extra_memory_cue_bars:
-        wanted.append((layout.extra_memory_cue_bars, f"auto: {layout.extra_memory_cue_bars} bars"))
+    if not long_mix:
+        # Only some tracks have parts labelled "verse". rekordbox calls them "up" and "down" in energetic ones.
+        last = ending if ending is not None else outro
+        verses = [r.start for r in bars.runs_of(Section.VERSE) if r.start < last]
+        verses = [v for v in verses if not any(b.start <= v < b.end for b in breakdowns)]
+        wanted += numbered([v for v in verses if _clear(v, [bar for bar, _ in wanted], spacing)], layout.label_verse)
 
     memory: dict[int, str] = {}
     for bar, label in wanted:
@@ -273,18 +277,23 @@ def plan_cues(track: Track, layout: Layout) -> Plan:
 
     main = {"A": (0, layout.label_start)}
     if breakdowns:
-        main["B"] = (breakdowns[0].start, layout.label_breakdown)
-    elif (guess := _next_change(bars, 0, outro, spacing)) is not None:
-        main["B"] = (guess, layout.label_check_b)
+        main["C"] = (breakdowns[0].start, layout.label_breakdown)
     if drops:
-        main["C"] = (drops[0], layout.label_drop)
-    elif "B" in main and (guess := _next_change(bars, main["B"][0], outro, spacing)) is not None:
-        main["C"] = (guess, layout.label_check_c)
-    for pad, part in (("B", breakdowns), ("C", drops)):
-        name = "breakdown" if pad == "B" else "drop"
-        if pad not in main:
+        main["D"] = (drops[0], layout.label_drop)
+    if second := layout.second_cue_bars:
+        if second < outro and _clear(second, [bar for bar, _ in main.values()], spacing):
+            main["B"] = (second, f"auto: {second} bars")
+        else:
+            notes.append(f"{second}-bar cue left out, too close to another one")
+
+    for pad, name, label in (("C", "breakdown", layout.label_check_breakdown), ("D", "drop", layout.label_check_drop)):
+        if pad in main:
+            continue
+        guess = _next_change(bars, max(bar for bar, _ in main.values()), outro, spacing)
+        if guess is None:
             notes.append(f"no {name} found")
-        elif not part:
+        else:
+            main[pad] = (guess, label)
             notes.append(f"no clear {name}, so check pad {pad}")
 
     outro_loop = _outro_loop(bars, outro, max([*drops, *(bar for bar, _ in main.values())]), layout)
@@ -292,27 +301,27 @@ def plan_cues(track: Track, layout: Layout) -> Plan:
         notes.append("no room for an outro loop")
     loop_start = outro_loop.start if outro_loop else outro
     earliest = max(bar for bar, _ in main.values()) + spacing
-    way_out = _exit(bars, breakdowns, outro, loop_start, earliest, main["C"][0] if "C" in main else None)
+    way_out = _exit(bars, breakdowns, outro, loop_start, earliest)
     if way_out is None:
         notes.append("no room for an exit cue")
     else:
-        main["D"] = (way_out, layout.label_exit)
+        main["E"] = (way_out, layout.label_exit)
 
-    hot = [Cue(pad, label, bars.ms(bar)) for pad, (bar, label) in main.items()]
+    hot = [Cue(pad, label, bars.ms(bar)) for pad, (bar, label) in sorted(main.items())]
 
     def loop(pad: str, label: str, bar: int, length: int, active: bool = False) -> None:
         hot.append(Cue(pad, label, bars.ms(bar), bars.ms(bar + length), length * 4, active))
 
     taken = {bar for bar, _ in main.values()}
     spots = _vocal_loops(bars, track, layout, taken, outro_loop.start if outro_loop else None)
-    for pad, bar in zip("EFG", spots):
+    for pad, bar in zip("FG", spots):
         loop(pad, layout.label_vocal, bar, layout.loop_bars)
     if outro_loop:
         length = outro_loop.end - outro_loop.start
         loop("H", f"{layout.label_outro_loop} ({length} bar{'' if length == 1 else 's'})", outro_loop.start, length,
              layout.outro_loop_active)  # fmt: skip
 
-    memory = _memory(bars, quiet, breakdowns, layout)
+    memory = _memory(bars, quiet, breakdowns, outro, layout)
     return Plan(
         tuple(hot) + tuple(Cue(None, label, bars.ms(bar)) for bar, label in sorted(memory.items())),
         tuple(notes),

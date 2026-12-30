@@ -10,16 +10,18 @@ Sets hot cues and memory cues on a whole rekordbox playlist at once, on a Mac.
 | Pad | Color | Where | Label |
 | --- | --- | --- | --- |
 | A | purple | first beat | `auto: first beat` |
-| B | light blue | first breakdown | `auto: breakdown` |
-| C | red | first drop | `auto: drop` |
-| D | purple | the way out: the last drop, or 16 bars before the outro | `auto: outro jump` |
-| E, F, G | green | up to three 4-bar vocal loops | `auto: vocal loop` |
+| B | yellow | 16 bars in | `auto: 16 bars` |
+| C | light blue | first breakdown | `auto: breakdown` |
+| D | red | first drop | `auto: drop` |
+| E | purple | emergency exit: the last drop, or 16 bars before the outro | `auto: exit` |
+| F, G | green | up to two 4-bar vocal loops | `auto: vocal loop` |
 | H | orange | outro loop that **starts looping by itself** | `auto: outro loop (4 bars)` |
 
-Memory cues count you down to the next change: first beat, every breakdown, every drop, the beat coming in after a quiet
-intro, and `auto: ending soon` about a minute before the end. They are never closer than 8 bars.
+Memory cues count you down to the next big moment: first beat, every breakdown, every drop, verses, the beat coming in after
+a quiet intro, and `auto: ending soon` about a minute before the end. They are never closer than 8 bars. Verses are only
+found where rekordbox labels them, which it doesn't do in energetic tracks.
 
-If a track has no clear breakdown or drop, B and C are guesses and their labels say `(check)`. The full rules are in
+If a track has no clear breakdown or drop, C and D are guesses and their labels say `(check)`. The full rules are in
 [docs/cue-system.md](docs/cue-system.md).
 
 ## Set up once
@@ -42,8 +44,8 @@ If a track has no clear breakdown or drop, B and C are guesses and their labels 
    === 2 tracks to look at in "Need Cues" ===
 
      Track                              A      B      C      D      E      F      G      H      Memory  Has now
-     Club Track                         0:00   1:36   2:08   3:12   0:48   1:04   2:10   4:00   4       no cues
-     Older Track                        0:00   1:36   2:08   3:12   -      -      -      4:00   4       8 hot, 8 memory
+     Club Track                         0:00   0:32   1:36   2:08   3:12   0:48   2:10   4:00   4       no cues
+     Older Track                        0:00   0:32   1:36   2:08   3:12   -      -      4:00   4       8 hot, 8 memory
    ```
 
 5. If some tracks already have cues, choose:
@@ -96,7 +98,7 @@ affects, put them in **Need Cues** and run the preview below. It changes nothing
 ## More options
 
 Change labels, playlist names and distances in `settings.toml`. For example, `outro_loop_active = false` stops pad H from
-looping by itself, and `extra_memory_cue_bars = 16` adds a memory cue 16 bars in. From a terminal:
+looping by itself, and `second_cue_bars = 0` leaves pad B empty. From a terminal:
 
 ```
 "./Run Set Cues.command" --preview              # show the table and stop

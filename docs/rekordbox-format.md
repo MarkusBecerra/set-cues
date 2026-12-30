@@ -22,7 +22,7 @@ One row per cue in `djmdCue`:
 | --- | --- | --- |
 | `Kind` | A, B, C = 1, 2, 3 and D to H = 5 to 9 | 0 |
 | `Color` | -1 | 255 (no colour) |
-| `ColorTableIndex` | purple 56, light blue 5, red 42, green 22, orange 38 | 0 |
+| `ColorTableIndex` | purple 56, yellow 32, light blue 5, red 42, green 22, orange 38 | 0 |
 | `ActiveLoop` | 1 on pad H, otherwise 0 | 0 |
 | `InMsec` / `InFrame` | milliseconds / milliseconds × 150 ÷ 1000 | same |
 | `OutMsec` | -1, or the loop end | -1 |

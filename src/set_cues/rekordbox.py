@@ -25,8 +25,10 @@ from .placement import MAX_MEMORY_CUES
 # Pad D is 5, not 4: rekordbox uses 4 for the active memory loop.
 PAD_KIND = {"A": 1, "B": 2, "C": 3, "D": 5, "E": 6, "F": 7, "G": 8, "H": 9}
 # Numbers in rekordbox's hot cue colour palette, one colour for each kind of cue.
-PURPLE, LIGHT_BLUE, RED, GREEN, ORANGE = 56, 5, 42, 22, 38
-PAD_COLOR = {"A": PURPLE, "B": LIGHT_BLUE, "C": RED, "D": PURPLE, "E": GREEN, "F": GREEN, "G": GREEN, "H": ORANGE}
+PURPLE, YELLOW, LIGHT_BLUE, RED, GREEN, ORANGE = 56, 32, 5, 42, 22, 38
+PAD_COLOR = {
+    "A": PURPLE, "B": YELLOW, "C": LIGHT_BLUE, "D": RED, "E": PURPLE, "F": GREEN, "G": GREEN, "H": ORANGE,
+}  # fmt: skip
 MP3 = 1
 
 

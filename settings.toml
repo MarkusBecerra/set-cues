@@ -7,20 +7,21 @@ done = "Cues Done"          # finished tracks go here and are skipped next time
 check_grid = "Check Grid"   # tracks whose beat grid looks wrong go here
 
 [layout]
+second_cue_bars = 16            # pad B: this many bars after the first beat; 0 for none
 min_spacing_bars = 8            # memory cues are never closer than this, and neither are two loops
 loop_bars = 4                   # length of the vocal and outro loops
-vocal_loops = 3                 # pads E, F and G: 0 to 3
+vocal_loops = 2                 # pads F and G: 0, 1 or 2
 outro_loop_active = true        # pad H starts looping by itself when the track gets there
 quiet_level = 0.6               # a breakdown is quieter than this share of the loud parts (0 to 1)
-extra_memory_cue_bars = 0       # 16 adds a memory cue 16 bars in; 0 for none
 
 label_start = "auto: first beat"
 label_breakdown = "auto: breakdown"
 label_drop = "auto: drop"
-label_check_b = "auto: B (check)"
-label_check_c = "auto: C (check)"
-label_exit = "auto: outro jump"
+label_check_breakdown = "auto: breakdown (check)"
+label_check_drop = "auto: drop (check)"
+label_exit = "auto: exit"
 label_vocal = "auto: vocal loop"
 label_outro_loop = "auto: outro loop"
 label_beat_in = "auto: beat in"
+label_verse = "auto: verse"
 label_ending_soon = "auto: ending soon"

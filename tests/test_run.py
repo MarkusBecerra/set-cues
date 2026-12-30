@@ -65,18 +65,19 @@ def test_writes_cues_loops_and_labels_the_way_rekordbox_stores_them(s):
     s.run("")
     cues = s.lib.cues("1")
     assert [(c["Kind"], c["InMsec"], c["Comment"], c["ColorTableIndex"]) for c in cues] == [
-        (1, 0, "auto: first beat", 56), (2, 96000, "auto: breakdown", 5), (3, 128000, "auto: drop", 42),
-        (5, 192000, "auto: outro jump", 56), (6, 48000, "auto: vocal loop", 22), (7, 64000, "auto: vocal loop", 22),
+        (1, 0, "auto: first beat", 56), (2, 32000, "auto: 16 bars", 32), (3, 96000, "auto: breakdown", 5),
+        (5, 128000, "auto: drop", 42), (6, 192000, "auto: exit", 56), (7, 48000, "auto: vocal loop", 22),
+        (8, 64000, "auto: vocal loop", 22),
         (9, 240000, "auto: outro loop (4 bars)", 38),
         (0, 0, "auto: first beat", 0), (0, 96000, "auto: breakdown", 0), (0, 128000, "auto: drop", 0),
         (0, 192000, "auto: ending soon", 0),
     ]
-    drop, loop, memory = cues[2], cues[6], cues[-1]
+    drop, loop, memory = cues[3], cues[7], cues[-1]
     assert (drop["InFrame"], drop["OutMsec"], drop["Color"], drop["BeatLoopSize"]) == (19200, -1, -1, None)
     assert (loop["OutMsec"], loop["OutFrame"], loop["BeatLoopSize"]) == (248000, 37200, 16 << 16 | 1)
-    assert [c["ActiveLoop"] for c in cues] == [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
+    assert [c["ActiveLoop"] for c in cues] == [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
     assert memory["Color"] == 255
-    assert len({c["ID"] for c in cues}) == 11 and all(int(c["ID"]) < 2**32 for c in cues)
+    assert len({c["ID"] for c in cues}) == 12 and all(int(c["ID"]) < 2**32 for c in cues)
     assert {c["ContentUUID"] for c in cues} == {"uuid-1"}
 
 
@@ -370,7 +371,7 @@ def test_works_on_an_encrypted_library_like_the_real_one(s):
     app.open_library = lambda: Library(folder)
     app.run("Need Cues")
     library = Library(folder)
-    assert library.read("1").track.hot_cues == 5
+    assert library.read("1").track.hot_cues == 6
     assert library.playlist_ids("Cues Done") == ["1"]
     library.close()
 

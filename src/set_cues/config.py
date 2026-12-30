@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 
-MAY_BE_ZERO = ("vocal_loops", "extra_memory_cue_bars")
+MAY_BE_ZERO = ("vocal_loops", "second_cue_bars")
 
 
 class SettingsError(Exception):
@@ -16,22 +16,23 @@ class SettingsError(Exception):
 
 @dataclass(frozen=True)
 class Layout:
+    second_cue_bars: int = 16  # pad B, counted from the first downbeat; 0 for none
     min_spacing_bars: int = 8  # memory cues, and loops among themselves, are never closer than this
     loop_bars: int = 4
-    vocal_loops: int = 3  # pads E, F and G
+    vocal_loops: int = 2  # pads F and G
     outro_loop_active: bool = True  # pad H starts looping by itself
     quiet_level: float = 0.6  # a bar is "quiet" below this share of the track's usual loudness
-    extra_memory_cue_bars: int = 0  # one more memory cue this many bars in; 0 for none
 
     label_start: str = "auto: first beat"
     label_breakdown: str = "auto: breakdown"
     label_drop: str = "auto: drop"
-    label_check_b: str = "auto: B (check)"
-    label_check_c: str = "auto: C (check)"
-    label_exit: str = "auto: outro jump"
+    label_check_breakdown: str = "auto: breakdown (check)"
+    label_check_drop: str = "auto: drop (check)"
+    label_exit: str = "auto: exit"
     label_vocal: str = "auto: vocal loop"
     label_outro_loop: str = "auto: outro loop"
     label_beat_in: str = "auto: beat in"
+    label_verse: str = "auto: verse"
     label_ending_soon: str = "auto: ending soon"
 
 
@@ -81,8 +82,8 @@ def load_settings(path: Path | None) -> Settings:
     if unknown := set(data) - {"layout", "playlists"}:
         raise SettingsError(f"Unknown section in the settings file: {', '.join(sorted(unknown))}")
     layout = _section(Layout, data.get("layout", {}), "layout")
-    if layout.vocal_loops > 3:
-        raise SettingsError("[layout] vocal_loops can be 0 to 3, because only pads E, F and G are free.")
+    if layout.vocal_loops > 2:
+        raise SettingsError("[layout] vocal_loops can be 0, 1 or 2, because only pads F and G are free.")
     playlists = _section(Playlists, data.get("playlists", {}), "playlists")
     if len({playlists.todo, playlists.done, playlists.check_grid}) < 3:
         raise SettingsError("[playlists] needs three different names.")
