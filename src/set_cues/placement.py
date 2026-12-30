@@ -184,7 +184,9 @@ def _exit(bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earl
     for choice in (before_outro, room, [b for b in spots if b <= loop - 8]):
         if choice:
             return max(choice)
-    return None
+    # A long outro after the only drop still has a good spot to mix out of.
+    late = loop - EXIT_BARS
+    return late if late >= earliest and lively(late) else None
 
 
 def _vocal_loops(bars: _Bars, track: Track, layout: Layout, pads: set[int], outro_loop: int | None) -> list[int]:
@@ -280,16 +282,17 @@ def plan_cues(track: Track, layout: Layout) -> Plan:
         main["C"] = (breakdowns[0].start, layout.label_breakdown)
     if drops:
         main["D"] = (drops[0], layout.label_drop)
-    if second := layout.second_cue_bars:
-        if second < outro and _clear(second, [bar for bar, _ in main.values()], spacing):
-            main["B"] = (second, f"auto: {second} bars")
-        else:
-            notes.append(f"{second}-bar cue left out, too close to another one")
 
+    def room_for_second() -> bool:
+        return 0 < layout.second_cue_bars < outro and _clear(second, [bar for bar, _ in main.values()], spacing)
+
+    # The second cue is a fixed spot that Markus wants, so guesses go after it. Real breakdowns and drops come first.
+    second = layout.second_cue_bars
+    not_before = second if room_for_second() else 0
     for pad, name, label in (("C", "breakdown", layout.label_check_breakdown), ("D", "drop", layout.label_check_drop)):
         if pad in main:
             continue
-        guess = _next_change(bars, max(bar for bar, _ in main.values()), outro, spacing)
+        guess = _next_change(bars, max(not_before, *(bar for bar, _ in main.values())), outro, spacing)
         if guess is None:
             notes.append(f"no {name} found")
         else:
@@ -306,13 +309,17 @@ def plan_cues(track: Track, layout: Layout) -> Plan:
         notes.append("no room for an exit cue")
     else:
         main["E"] = (way_out, layout.label_exit)
+    taken = {bar for bar, _ in main.values()}  # a vocal loop may share its bar with the second cue, but not with these
+    if room_for_second():
+        main["B"] = (second, f"auto: {second} bars")
+    elif second:
+        notes.append(f"{second}-bar cue left out, too close to another one")
 
     hot = [Cue(pad, label, bars.ms(bar)) for pad, (bar, label) in sorted(main.items())]
 
     def loop(pad: str, label: str, bar: int, length: int, active: bool = False) -> None:
         hot.append(Cue(pad, label, bars.ms(bar), bars.ms(bar + length), length * 4, active))
 
-    taken = {bar for bar, _ in main.values()}
     spots = _vocal_loops(bars, track, layout, taken, outro_loop.start if outro_loop else None)
     for pad, bar in zip("FG", spots):
         loop(pad, layout.label_vocal, bar, layout.loop_bars)

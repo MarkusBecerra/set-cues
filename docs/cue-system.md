@@ -14,13 +14,15 @@ The pads are Markus's own layout. How each spot is found follows the DJ whose vi
 ## Pads
 
 - **A, first beat.** Purple.
-- **B, 16 bars in.** Yellow. Only a hot cue, never a memory cue. Left out when it would be closer than 8 bars to A, C or D.
+- **B, 16 bars in.** Yellow. Only a hot cue, never a memory cue. Left out when it would be closer than 8 bars to a real
+  breakdown or drop, or to the exit.
 - **C, first breakdown.** Light blue. A quiet stretch of 8 bars or more.
 - **D, first drop.** Red. Where the full energy returns after C. The beat coming in after the intro doesn't count. Without a
-  clear breakdown or drop, C and D go on the next changes in the track and are labelled `(check)`.
+  clear breakdown or drop, C and D go on the next changes at least 8 bars after B and are labelled `(check)`.
 - **E, emergency exit.** Purple. For when the floor is losing energy: jump here and mix out. It always comes after the first
   drop. It's the start of the last drop if that is 32 bars or shorter, otherwise the phrase 16 bars before the outro, and at
-  least 16 bars before H where the track allows it. A short edit with no room after its only drop gets none.
+  least 16 bars before H where the track allows it. If only a long outro is left after the
+  drop, it goes there. A short edit with no room after its only drop gets none.
 - **F, G, vocal loops.** Green, 4 bars. For layering over other songs.
 - **H, outro loop.** Orange, 4 bars, active: it starts looping by itself, so the track can't run out mid-mix. It sits at the
   start of the outro, or 8 bars later when the outro is 16 bars or longer. It never starts on the first bar of a phrase,

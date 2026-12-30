@@ -182,7 +182,7 @@ def test_exit_keeps_16_bars_of_room_when_a_phrase_allows_it():
 
 def test_a_long_loud_outro_right_after_a_breakdown_is_the_drop():
     plan = plan_cues(make_track(128, [(0, I), (48, D), (64, O)], quiet=[(48, 64)]), Layout())
-    assert bars(plan)["D"] == 64 and "E" not in bars(plan) and bars(plan)["H"] == 104
+    assert bars(plan)["D"] == 64 and bars(plan)["E"] == 88 and bars(plan)["H"] == 104
 
 
 def test_a_tiny_outro_after_a_tiny_phrase_still_gets_a_loop():
@@ -259,6 +259,19 @@ def test_the_16_bar_cue_gives_way_when_it_would_crowd_another_pad(breakdown):
     plan = plan_cues(make_track(128, sections, quiet=[(breakdown, breakdown + 16)]), Layout())
     assert "B" not in bars(plan) and bars(plan)["C"] == breakdown
     assert any("16-bar cue" in n for n in plan.notes)
+
+
+def test_a_late_second_cue_gives_way_to_the_exit():
+    track = make_track(160, LONG, quiet=LONG_QUIET)
+    usual = plan_cues(track, Layout())
+    late = plan_cues(track, Layout(second_cue_bars=int(bars(usual)["E"]) - 4))
+    assert "B" not in bars(late)
+    assert {k: v for k, v in bars(usual).items() if k != "B"} == bars(late)
+
+
+def test_a_vocal_that_starts_at_16_bars_keeps_its_loop():
+    plan = plan_cues(make_track(128, CLUB, quiet=[(48, 64)], vocals=[(16, 20)]), Layout())
+    assert bars(plan)["B"] == bars(plan)["F"] == 16
 
 
 def test_the_16_bar_cue_can_be_moved_or_turned_off():
