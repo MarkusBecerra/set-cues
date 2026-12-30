@@ -185,6 +185,11 @@ def test_a_long_loud_outro_right_after_a_breakdown_is_the_drop():
     assert bars(plan)["D"] == 64 and bars(plan)["E"] == 88 and bars(plan)["H"] == 104
 
 
+def test_cues_inside_a_long_outro_stay_in_step_with_its_8_bar_blocks():
+    plan = plan_cues(make_track(130, [(0, I), (48, D), (64, O)], quiet=[(48, 64)]), Layout())
+    assert bars(plan)["H"] == 112 and bars(plan)["E"] == 96
+
+
 def test_a_tiny_outro_after_a_tiny_phrase_still_gets_a_loop():
     sections = [(0, I), (48, D), (64, C), (124, U), (126, O)]
     assert bars(plan_cues(make_track(128, sections, quiet=[(48, 64)]), Layout()))["H"] == 120

@@ -148,7 +148,8 @@ def _next_change(bars: _Bars, after: int, before: int, spacing: int) -> int | No
 
 def _outro_loop(bars: _Bars, outro: int, last_cue: int, layout: Layout) -> _Run | None:
     """A loop inside one phrase, never on its first bar, where the crash of the change still rings."""
-    outro = max(outro, bars.total - MAX_OUTRO_BARS)
+    if (too_early := bars.total - MAX_OUTRO_BARS - outro) > 0:
+        outro += -(-too_early // 8) * 8  # whole 8-bar blocks, to stay in step with the music
     first = outro + (8 if bars.total - outro >= LONG_OUTRO_BARS else 0)
     lengths = sorted({layout.loop_bars, min(layout.loop_bars, 2)}, reverse=True)
     after = [(range(first, first + 8), length) for length in lengths]
@@ -185,7 +186,7 @@ def _exit(bars: _Bars, breakdowns: list[_Breakdown], outro: int, loop: int, earl
         if choice:
             return max(choice)
     # A long outro after the only drop still has a good spot to mix out of.
-    late = loop - EXIT_BARS
+    late = outro + (loop - EXIT_BARS - outro) // 8 * 8
     return late if late >= earliest and lively(late) else None
 
 
