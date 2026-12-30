@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from pyrekordbox.anlz import AnlzFile
@@ -89,14 +89,59 @@ def read_files(folder: Path) -> dict[str, AnlzFile]:
 def is_variable_bitrate_mp3(path: Path) -> bool:
     """True for VBR and ABR files, where rekordbox needs seek data that we can't work out yet.
 
-    Encoders mark the first audio frame "Xing" or "VBRI" for variable bitrate and "Info" for constant.
+    Encoders usually mark the first frame: "Xing" or "VBRI" for variable bitrate, "Info" for constant. Some leave the
+    mark out, so the bitrates of the frames themselves are compared too.
     """
-    with path.open("rb") as file:
-        head = file.read(10)
-        skip = 0
-        if head[:3] == b"ID3" and len(head) == 10:
-            size = head[6] << 21 | head[7] << 14 | head[8] << 7 | head[9]
-            skip = 10 + size
-        file.seek(skip)
-        frame = file.read(4096)
-    return b"Xing" in frame[:512] or b"VBRI" in frame[:512]
+    data = path.read_bytes()
+    start = 0
+    if data[:3] == b"ID3" and len(data) >= 10:
+        start = 10 + (data[6] << 21 | data[7] << 14 | data[8] << 7 | data[9])
+    frames = _mp3_frames(data, start)
+    first = next(frames, None)
+    head = data[first[0] if first else start :][:512]
+    if b"Xing" in head or b"VBRI" in head:
+        return True
+    bitrates = {bitrate for _, bitrate in frames}
+    if first and b"Info" not in head:
+        bitrates.add(first[1])
+    return len(bitrates) > 1
+
+
+# Bitrates in kbps by (MPEG version 1?, layer), for the index in a frame header. 0 and 15 aren't usable.
+_KBPS = {
+    (True, 1): (32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448),
+    (True, 2): (32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384),
+    (True, 3): (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+    (False, 1): (32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
+    (False, 2): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+    (False, 3): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+}
+_HZ = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}  # by version bits
+
+
+def _mp3_frame(data: bytes, at: int) -> tuple[tuple[int, int, int], int, int] | None:
+    """What a frame header says: what kind of audio, the bitrate, and the frame's length in bytes."""
+    if at + 4 > len(data) or data[at] != 0xFF or data[at + 1] & 0xE0 != 0xE0:
+        return None
+    version, layer = data[at + 1] >> 3 & 3, 4 - (data[at + 1] >> 1 & 3)
+    index, rate, padding = data[at + 2] >> 4, data[at + 2] >> 2 & 3, data[at + 2] >> 1 & 1
+    if version == 1 or layer == 4 or index in (0, 15) or rate == 3:
+        return None
+    kbps, hz = _KBPS[version == 3, layer][index - 1], _HZ[version][rate]
+    if layer == 1:
+        size = (12000 * kbps // hz + padding) * 4
+    else:
+        size = (72000 if layer == 3 and version != 3 else 144000) * kbps // hz + padding
+    return (version, layer, hz), kbps, size
+
+
+def _mp3_frames(data: bytes, at: int) -> Iterator[tuple[int, int]]:
+    """The place and bitrate of every frame that has another one of the same kind right behind it."""
+    while (at := data.find(b"\xff", at)) >= 0:
+        frame = _mp3_frame(data, at)
+        after = _mp3_frame(data, at + frame[2]) if frame else None
+        if frame and after and after[0] == frame[0]:
+            yield at, frame[1]
+            at += frame[2]
+        else:
+            at += 1

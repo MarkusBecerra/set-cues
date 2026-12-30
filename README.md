@@ -63,7 +63,8 @@ or decide that it's fine, then remove the track from Check Grid and run again.
 
 1. In rekordbox, use File > Library > Backup Library. This is your own backup, separate from ours.
 2. If Cloud Library Sync is on, pause it.
-3. Put one track without cues in **Need Cues**, one you know well. A WAV, AIFF or FLAC is the safest pick.
+3. Put one track without cues in **Need Cues**, one you know well. MP3s are fine, except the
+   variable bitrate kind (see [MP3s](#mp3s)).
 4. Run it and compare the table with where you would put the cues.
 5. In rekordbox, check that:
    - [ ] all pads show up, on the beat, with their labels
@@ -85,6 +86,12 @@ or decide that it's fine, then remove the track from Check Grid and run again.
 | rekordbox hasn't analyzed it | Analyze it |
 | it is a variable bitrate MP3 | Not supported yet; cues could land in the wrong place |
 | its audio file can't be opened | Plug in the drive it is on, or relocate it |
+
+## MP3s
+
+Constant bitrate MP3s, such as normal 320 kbps files, work like any other format. For variable bitrate MP3s rekordbox also
+stores where in the file each cue sits. Set Cues can't work that out yet, so it skips them. To see which of your tracks that
+affects, put them in **Need Cues** and run the preview below. It changes nothing.
 
 ## More options
 

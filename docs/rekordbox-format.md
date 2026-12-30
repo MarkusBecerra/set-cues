@@ -39,6 +39,8 @@ rekordbox 7.2.20.
 
 - Whether `ActiveLoop = 1` is all an active hot cue loop needs. [Another project](https://github.com/chrisle/rbxport/pull/590)
   found that rekordbox uses this column for hot cues, by reading the program, but nobody we found has published the value.
-- Variable bitrate MP3s need `InMpegFrame` and `InMpegAbs`, which we can't work out, so those tracks are skipped.
+- Variable bitrate MP3s need `InMpegFrame` and `InMpegAbs`, which we can't work out, so those tracks are skipped. They are
+  recognised by the `Xing` or `VBRI` mark in the first frame, or by frames with different bitrates. For constant bitrate
+  MP3s rekordbox leaves these fields at 0, and so do we.
 - Whether recent rekordbox 7 versions want the seek fields (`InPointSeekInfo`) filled in.
 - How Cloud Library Sync treats the new rows.
